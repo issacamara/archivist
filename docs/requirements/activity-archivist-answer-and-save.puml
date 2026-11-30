@@ -1,0 +1,29 @@
+@startuml activity-archivist-answer-and-save
+title Archivist core activity: answer, verify, optionally save
+start
+:Owner submits question or scenario;
+if (Covered by owned DAMA-DMBOK2 edition?) then (no)
+  :State out of scope (BR-007);
+  stop
+endif
+if (Scenario and a missing fact matters?) then (yes)
+  :Ask one focused clarification (BR-004);
+  :Owner answers;
+endif
+:Retrieve passages and compose answer;
+if (Book fully supports answer?) then (yes)
+  :Answer with chapter and section citation (BR-002);
+else (partial)
+  :State what is supported and what is left open (BR-005);
+  if (Book gives no sequence or selection rule?) then (yes)
+    :Say so; do not present a plausible action as DAMA guidance (BR-013);
+  endif
+endif
+:Owner checks cited passage and judges result (BR-010);
+if (Owner selects answer to keep?) then (yes)
+  :Save question, answer, citation (BR-006);
+else (no)
+  :Discard; nothing retained;
+endif
+stop
+@enduml

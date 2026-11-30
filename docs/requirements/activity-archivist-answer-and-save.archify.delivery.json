@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "4ed9c9ae-824a-439b-bc1d-975b02136b8e",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.json",
+  "output": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.html",
+  "specification": {
+    "sha256": "f2edfae4bfe3dc9c41fc0ce2dfb7ced99b535174cc1de3cfa1fa8e05722fddb2",
+    "bytes": 3274
+  },
+  "artifact": {
+    "sha256": "a0a4bd2cc0fec273cb68098f9f357f5ab08839f218a50e24139295afdd4ee3b1",
+    "bytes": 759284
+  }
+}

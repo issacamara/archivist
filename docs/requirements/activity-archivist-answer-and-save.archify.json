@@ -1,0 +1,46 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Archivist: answer, verify, optionally save",
+    "quality_profile": "showcase",
+    "output": "docs/requirements/activity-archivist-answer-and-save.archify.html"
+  },
+  "lanes": [
+    { "id": "owner", "label": "Owner" },
+    { "id": "app", "label": "Archivist" },
+    { "id": "guard", "label": "Honesty rules", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "ask", "label": "Ask", "fromCol": 0, "toCol": 1 },
+    { "id": "answer", "label": "Answer", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "keep", "label": "Verify and keep", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["ask", "scope", "compose", "cite", "check", "save"],
+  "nodes": [
+    { "id": "ask", "lane": "owner", "col": 0, "type": "external", "label": "Submit question", "sublabel": "study or scenario", "width": 132 },
+    { "id": "scope", "lane": "app", "col": 1, "type": "backend", "label": "In book scope?", "sublabel": "DAMA-DMBOK2 2nd ed.", "width": 132 },
+    { "id": "oos", "lane": "guard", "col": 1, "type": "security", "label": "Out of scope", "sublabel": "BR-007 flag, stop", "width": 132 },
+    { "id": "clarify", "lane": "owner", "col": 2, "type": "external", "label": "One clarification", "sublabel": "only if fact matters", "width": 132 },
+    { "id": "compose", "lane": "app", "col": 2, "type": "backend", "label": "Compose answer", "sublabel": "retrieve passages", "width": 132 },
+    { "id": "cite", "lane": "app", "col": 3, "type": "backend", "label": "Cite source", "sublabel": "chapter, section (BR-002)", "width": 132 },
+    { "id": "partial", "lane": "guard", "col": 3, "type": "security", "label": "Partial or no rule", "sublabel": "say what is open", "tag": "BR-005, BR-013", "width": 132 },
+    { "id": "check", "lane": "owner", "col": 4, "type": "external", "label": "Check passage", "sublabel": "judge result", "width": 132 },
+    { "id": "save", "lane": "app", "col": 5, "type": "database", "label": "Save selected", "sublabel": "Q, A, citation only", "tag": "BR-006", "width": 132 },
+    { "id": "discard", "lane": "guard", "col": 5, "type": "security", "label": "Not selected", "sublabel": "nothing retained", "width": 132 }
+  ],
+  "edges": [
+    { "id": "e1", "from": "ask", "to": "scope", "variant": "emphasis" },
+    { "id": "e2", "from": "scope", "to": "oos", "label": "no", "variant": "security", "role": "error" },
+    { "id": "e3", "from": "scope", "to": "compose", "label": "yes", "variant": "emphasis" },
+    { "id": "e4", "from": "compose", "to": "clarify", "label": "asks", "variant": "dashed", "role": "branch" },
+    { "id": "e5", "from": "compose", "to": "cite", "variant": "emphasis" },
+    { "id": "e6", "from": "cite", "to": "partial", "label": "gaps", "variant": "security", "role": "branch" },
+    { "id": "e7", "from": "cite", "to": "check", "variant": "emphasis" },
+    { "id": "e8", "from": "check", "to": "save", "label": "keep", "variant": "emphasis" },
+    { "id": "e9", "from": "check", "to": "discard", "label": "drop", "variant": "dashed", "role": "branch" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "Rules", "items": ["Plausible action never shown as DAMA advice", "Only selected entries are retained"] }
+  ]
+}

@@ -1,0 +1,21 @@
+@startuml use-case-archivist
+left to right direction
+title Archivist use cases (BR-001 to BR-014)
+actor "Owner\n(single user)" as Owner
+rectangle "Archivist" {
+  usecase "UC-1 Ask study question\n(BR-001, BR-003)" as UC1
+  usecase "UC-2 Ask practical scenario\n(BR-004)" as UC2
+  usecase "UC-3 Check cited passage\n(BR-002, BR-010)" as UC3
+  usecase "UC-4 Save selected answer\n(BR-006)" as UC4
+  usecase "UC-5 Review saved answers\n(BR-006)" as UC5
+  usecase "UC-6 Score trial results\n(BR-010)" as UC6
+}
+Owner --> UC1
+Owner --> UC2
+Owner --> UC4
+Owner --> UC5
+Owner --> UC6
+UC1 ..> UC3 : <<include>>
+UC2 ..> UC3 : <<include>>
+UC6 ..> UC3 : <<include>>
+@enduml
