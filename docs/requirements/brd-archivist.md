@@ -65,7 +65,7 @@ Edge cases handled by assumption: question spans several knowledge areas (cite e
 | BR-009 | No confidential records; examples and trial inputs use generic names and fictional values. | Must | Intake | AC-011 |
 | BR-010 | Trial gate: at least 8 of 10 study questions verified correct, each in under 2 minutes; at least 4 of 5 practical scenarios judged helpful with supporting citation. Both must pass. | Must | Intake | AC-012, AC-013 |
 | BR-011 | A recurring cost ceiling is set by the owner after the trial and respected. | Should | Intake (open) | AC-014 |
-| BR-012 | Before the book text is sent to an external model or stored/indexed in the cloud, the personal-use terms are checked and the result recorded. | Must (gate) | Intake risk | AC-015 |
+| BR-012 | Before the book text is sent to an external model or stored/indexed in the cloud, the owner's statement on the personal-use terms for their copy is recorded (owner statement, not a legal conclusion). | Must (gate) | Intake risk | AC-015 |
 | BR-013 | Never present a plausible action that the book does not state as a DAMA recommendation. | Must | Risk | AC-006, AC-005 |
 | BR-014 | The exact edition and printing of the owned copy is identified so citations are stable. | Must | Intake risk | AC-016 |
 
@@ -80,7 +80,7 @@ Rubric (assumed):
 
 | ID | Criterion (observable) | BR | Verification |
 | --- | --- | --- | --- |
-| AC-001 | One study question per each of the 11 knowledge areas returns a book-based answer. The 10 Appendix A questions cover all areas; Metadata Management and Data Quality share the tenth, so the 11th area is checked by one added question. | BR-001 | Trial plus one added question |
+| AC-001 | The 10 agreed Appendix A questions cover all 11 knowledge areas (Q10 pairs Metadata Management and Data Quality) and each returns a book-based answer. Extra questions are optional and not scored unless the owner agrees. | BR-001 | Trial |
 | AC-002 | 100 percent of trial answers show chapter and section that exist in the owned copy; no invented citation. | BR-002 | Owner checks each citation |
 | AC-003 | A study question can be answered in each form: explanation, example, reference. | BR-003 | Spot check across the trial |
 | AC-004 | Where the book supports a first step, the scenario answer gives it with citation. | BR-004 | Appendix B scenarios |
@@ -94,7 +94,7 @@ Rubric (assumed):
 | AC-012 | At least 8 of 10 study questions verified correct, each within 2 minutes (rubric). | BR-010 | Trial scoring sheet |
 | AC-013 | At least 4 of 5 practical scenarios judged helpful with supporting citation (rubric). | BR-010 | Trial scoring sheet |
 | AC-014 | Owner states a monthly cost ceiling after the trial; measured run cost is at or under it. | BR-011 | Owner decision plus cost record |
-| AC-015 | A recorded check of the personal-use terms covers external model use and cloud storage or indexing, before the trial uses the real book text. | BR-012 | Owner decision record |
+| AC-015 | The owner statement on personal-use terms (below) is recorded before the trial uses real book text; it covers cloud storage or indexing and sending passages to an external model. | BR-012 | Owner statement recorded in this BRD and the decision comment |
 | AC-016 | Edition, printing and the citation scheme (chapter, section, page when stable) are written down. | BR-014 | Owner confirmation |
 
 ## KPIs
@@ -128,29 +128,29 @@ Intake threshold "8 of 10 study questions verified correct in under 2 min each" 
 | Plausible action presented as a DAMA recommendation (the assistant fills gaps from general knowledge) | BR-004, 005, 013 | AC-005, AC-006; rubric criterion (b); KPI "Unsupported advice labelled" |
 | Invented or wrong citation | BR-002 | AC-002 100 percent check |
 | Trial thresholds depend on owner judgment | BR-010 | Rubric above; owner confirms it |
-| Copyright or personal-use terms prohibit sending passages to an external model or cloud indexing | BR-012 | Gate AC-015 before real text is used. Not legal advice: owner confirms terms with qualified review if unsure |
+| Copyright or personal-use terms prohibit sending passages to an external model or cloud indexing | BR-012 | Owner states the terms cover it (AC-015). Recorded as the owner's statement, not a legal conclusion; residual risk stays with the owner |
 | Edition or printing mismatch breaks citations | BR-014 | AC-016 |
-| Hosting expectation conflicts with factory target (GCP) | BR-008 | Open question 1; architecture decides |
+| Hosting expectation conflicts with factory target (GCP) | BR-008 | Resolved: owner accepts GCP target, no exception (A1) |
 | Cost grows past owner expectation | BR-011 | Ceiling set after trial |
 | Stored entries contain real confidential details typed by the owner | BR-006, 009 | BR-009 rule; save only on selection |
 | Passing 8/10 on a small sample overstates quality | BR-010 | Accepted: trial sample is the owner's chosen gate |
 
 ## Interview and decision log
 
-No human interview was available in this run. Recommended answers are applied as assumptions and listed first for the approval gate (operating guide step 6). Date of all entries: 2026-11-29. Answered by: sf-business-agent unless noted.
+No interview was available at first draft; recommended answers were applied as assumptions and listed first for the approval gate (operating guide step 6). Date of all entries: 2026-11-29. Answered by: sf-business-agent unless noted.
 
-Assumptions awaiting confirmation:
+Assumptions still awaiting confirmation: A3, A7. Deferred: A9, A10. Owner decisions of 2026-11-30 are marked Confirmed.
 
 | # | Question | Assumed answer | Status | BR-IDs |
 | --- | --- | --- | --- | --- |
-| A1 | Hosting: factory mandates GCP, request describes personal single-user use. | Requirements state outcomes only; hosting is left to architecture, which uses the GCP target unless the owner requests an exception. Access stays single-user. | Assumed | BR-008 |
-| A2 | Copyright and data flow. | Owner confirmed personal-use terms only. A recorded check precedes use of real text with an external model or cloud storage. No legal conclusion is drawn here. | Assumed (gate) | BR-012 |
+| A1 | Hosting. | Owner decision: accept the factory GCP target, no exception. Access stays single-user. | Confirmed (owner, 2026-11-30) | BR-008 |
+| A2 | Copyright and data flow. | Owner statement: the terms for their copy cover cloud storage or indexing and sending passages to an external model. Recorded as the owner's statement; no legal conclusion is drawn by the factory. | Confirmed (owner statement, 2026-11-30) | BR-012 |
 | A3 | Edition and printing. | Owner supplies it; citations use chapter and section, plus page only when stable. | Assumed | BR-002, BR-014 |
-| A4 | Rubric for verified and helpful. | As stated under Acceptance criteria. | Assumed | BR-010 |
-| A5 | Does approval cover requirements only, with the trial as acceptance gate? | Yes: approving this BRD approves requirements; BR-010 is met only by trial results, still pending. | Assumed | BR-010 |
-| A6 | Does "under 2 min each" apply to every question? | Yes, all 10 timed; a correct answer over 2 min fails its time, though the 8-of-10 count needs both correctness and time per question. | Assumed | BR-010 |
+| A4 | Rubric for verified and helpful. | Owner: keep the drafted rubric under Acceptance criteria. | Confirmed (owner, 2026-11-30) | BR-010 |
+| A5 | Does approval cover requirements only, with the trial as acceptance gate? | Owner: yes. Approving this BRD approves requirements only; BR-010 is met only by trial results, still pending. | Confirmed (owner, 2026-11-30) | BR-010 |
+| A6 | Does "under 2 min each" apply to every question? | Owner: yes, to each of the 10 questions. | Confirmed (owner, 2026-11-30) | BR-010 |
 | A7 | Out-of-scope handling and deleting a saved entry. | Out-of-scope is flagged; owner may delete saved entries. | Assumed | BR-007, BR-006 |
-| A8 | Covering 11 areas with 10 questions. | One extra question for the uncovered area. | Assumed | BR-001 |
+| A8 | Covering 11 areas. | Correction by owner: the 10 Appendix A questions already cover all 11 areas (Q10 pairs Metadata Management and Data Quality). My earlier assumption of an extra 11th question was wrong and is removed. The 10 agreed questions are the scored set; extra questions are optional and unscored unless the owner agrees. | Confirmed (owner, 2026-11-30) | BR-001, BR-010 |
 | A9 | Cost ceiling. | Deferred until after the trial. | Deferred | BR-011 |
 | A10 | Next titles for expansion. | TOGAF candidate; deferred, not blocking. | Deferred | None |
 
@@ -160,16 +160,16 @@ Domain and compliance: no regulated data in scope. The only exposure is copyrigh
 
 ## Approval and questions
 
-Business decision: Pending. Human business approval (requirements) must be recorded by the owner on the PR head; no approval is recorded here.
+Business decision: Pending. Scope of approval per owner: requirements only; the trial is the acceptance gate. Human business approval (requirements) must be recorded by the owner on the PR head; no approval is recorded here.
 
 Prerequisite gap (step 1 of the Business agent): the approved intake was not found merged through an intake PR; `docs/intake` does not exist and `origin/development` holds only the bootstrap commit. The owner relayed approval to route to Business, but the GitHub record for this exact intake version is not confirmed. Resolve before relying on this BRD downstream.
 
 Unresolved questions for the owner:
-1. Hosting: accept the factory GCP target for a personal tool, or request another approach? (A1)
-2. Personal-use terms check: who runs it and when, before real text goes to an external model or cloud index? (A2)
-3. Exact edition and printing of the digital copy. (A3)
-4. Confirm or change the rubric and the all-10-timed reading. (A4, A6)
-5. Confirm that approval covers requirements only. (A5)
-6. Recurring cost ceiling after the trial; TOGAF timing. (A9, A10)
+1. Exact edition and printing of the digital copy (A3).
+2. Approved intake record in GitHub for this exact intake version (not merged or recorded yet).
+3. Recurring cost ceiling after the trial (A9).
+4. TOGAF timing (A10; not blocking).
+
+Resolved by the owner on 2026-11-30: A1, A2, A4, A5, A6, A8 (see log).
 
 Known gap: if Archify output cannot be produced, the visual is a recorded gap and does not block approval.
