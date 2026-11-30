@@ -222,6 +222,8 @@ function panel(){
   +'<div class="row" style="margin-top:0"><button id="copy">Copy citation</button><button class="primary" id="save"'+(A.savedFlag?' disabled':'')+'>'+(A.savedFlag?IK+'Saved':IB+'Save answer')+'</button></div>'
   +(A.savedFlag?'<p class="notice ok" role="status" style="margin-top:1rem">'+IK+'<span>Saved to Saved answers.</span></p>':'')}
  p.innerHTML=h;
+ // The panel sits below the form and can be off-screen: bring any non-idle state into view so Ask visibly does something.
+ if(s!=='idle')p.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  Array.prototype.forEach.call(p.querySelectorAll('[data-ex]'),function(b){b.onclick=function(){var q=document.getElementById('q');q.value=EX[b.dataset.ex];A.mode=b.dataset.ex==='1'?'scenario':'study';A.q=q.value;document.querySelector('[value='+A.mode+']').checked=true;document.getElementById('formsel').hidden=A.mode==='scenario';document.getElementById('ql').textContent=A.mode==='scenario'?'Your scenario':'Your question';q.focus()}});
  var g=function(i){return document.getElementById(i)};
  if(g('retry'))g('retry').onclick=function(){start(function(){A.cur=mockAnswer(A.q,A.mode,A.form);A.state=A.cur.t})};
