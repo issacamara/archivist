@@ -58,6 +58,9 @@ label,legend{font-weight:700;font-size:.9rem}
 textarea,input[type=text],input[type=number],select{width:100%;font:inherit;color:var(--fg);background:var(--surface);padding:.7rem .85rem;border:1.5px solid var(--ctl);border-radius:var(--r-sm);transition:border-color var(--t),box-shadow var(--t)}
 select{min-height:44px}
 textarea{min-height:7rem;resize:vertical}
+/* Fields sit inset from their card so the box reads as a text field in both themes. */
+textarea,input[type=text],input[type=number],select{background:var(--bg);border-width:2px}
+textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 textarea:hover,input:hover,select:hover{border-color:var(--primary)}
 .compose{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:1.25rem;box-shadow:var(--shadow)}
 .hint{color:var(--muted);font-size:.85rem;margin:.4rem 0 0}
@@ -111,7 +114,7 @@ dialog[open]{animation:in .2s ease-out}
 @keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes sh{to{background-position:-200% 0}}
 @media (max-width:860px){
- .shell{grid-template-columns:1fr}
+ .shell{grid-template-columns:minmax(0,1fr)}
  aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;border-right:0;border-bottom:1px solid var(--line);padding:.5rem .75rem;gap:.5rem}
  nav{flex-direction:row;flex-wrap:wrap}.sp{display:none}.theme{width:auto}
  main{padding:1.25rem .9rem 4rem}.proto{padding:.5rem .9rem}
@@ -186,7 +189,7 @@ function renderAsk(){
  +'<div class="compose"><fieldset class="seg"><legend>Mode</legend><label><input type="radio" name="mode" value="study"'+(A.mode==='study'?' checked':'')+'><span>Study</span></label><label><input type="radio" name="mode" value="scenario"'+(A.mode==='scenario'?' checked':'')+'><span>Scenario</span></label></fieldset>'
  +'<div id="formsel"'+(A.mode==='study'?'':' hidden')+' style="margin-bottom:1rem"><label for="form">Form</label><select id="form"><option>Explanation</option><option>Example</option><option>Reference</option></select></div>'
  +'<p style="margin:0 0 .4rem"><label for="q" id="ql">'+(A.mode==='study'?'Your question':'Your scenario')+'</label></p>'
- +'<textarea id="q" aria-describedby="qerr hint">'+esc(A.q)+'</textarea><p id="hint" class="hint">Ctrl or Cmd+Enter to ask.</p><p id="qerr" class="field-err" hidden>Enter a question</p>'
+ +'<textarea id="q" aria-describedby="qerr hint" placeholder="Type here...">'+esc(A.q)+'</textarea><p id="hint" class="hint">Ctrl or Cmd+Enter to ask.</p><p id="qerr" class="field-err" hidden>Enter a question</p>'
  +'<div class="row"><button class="primary" id="ask-btn">'+IS+'Ask</button></div></div>'
  +'<div id="panel" aria-live="polite" aria-atomic="false"></div>';
  document.getElementById('form').value=A.form;
