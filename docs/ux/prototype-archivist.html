@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archivist prototype</title>
+<style>
+:root{--bg:#F8FAFC;--card:#fff;--fg:#0F172A;--primary:#1E3A8A;--onp:#fff;--muted:#475569;--border:#8AA4D6;--soft:#E9EEF5;--bad:#B91C1C;--ok:#166534;--ring:#1E3A8A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.5 system-ui,sans-serif}
+.serif{font-family:"Crimson Text","EB Garamond",Georgia,serif;font-size:1.125rem}
+header{background:var(--card);border-bottom:1px solid var(--border)}
+.wrap{max-width:46rem;margin:0 auto;padding:0 1rem}
+header .wrap{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;padding-top:.5rem;padding-bottom:.5rem}
+.brand{font-weight:700;margin-right:auto}
+nav a{display:inline-block;padding:.5rem .75rem;min-height:44px;line-height:28px;color:var(--primary);text-decoration:none;border-bottom:3px solid transparent}
+nav a[aria-current=page]{border-bottom-color:var(--primary);font-weight:700}
+a:focus-visible,button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+main{padding:1rem 0 3rem}
+h1{font-size:1.5rem;margin:.5rem 0 1rem}
+h2{font-size:1.15rem;margin:1rem 0 .25rem}
+label,legend{font-weight:600}
+fieldset{border:1px solid var(--border);border-radius:6px;margin:0 0 1rem;padding:.5rem 1rem}
+fieldset label{font-weight:400;margin-right:1rem;display:inline-flex;gap:.4rem;align-items:center;min-height:32px}
+textarea,input[type=text],input[type=number],select{width:100%;font:inherit;padding:.5rem;border:1px solid var(--muted);border-radius:6px;background:#fff;color:var(--fg)}
+textarea{min-height:6rem}
+button{font:inherit;min-height:44px;padding:.5rem 1rem;border-radius:6px;border:1px solid var(--primary);background:#fff;color:var(--primary);cursor:pointer}
+button.primary{background:var(--primary);color:var(--onp)}
+button.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+button[disabled]{opacity:.6;cursor:not-allowed}
+.small{min-height:32px;padding:.25rem .75rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:1rem;margin:1rem 0}
+.notice{border-left:6px solid var(--muted);background:var(--soft);padding:.75rem 1rem;border-radius:6px;margin:1rem 0}
+.notice.err{border-color:var(--bad)}
+.notice.ok{border-color:var(--ok)}
+.cite{color:var(--muted);font-size:.95rem;border-top:1px solid var(--border);margin-top:.75rem;padding-top:.5rem}
+.field-err{color:var(--bad);font-weight:600;margin:.25rem 0 0}
+.muted{color:var(--muted)}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem}
+.examples button{background:var(--soft);border-color:var(--border);color:var(--fg);text-align:left}
+.proto{background:#FEF3C7;border-bottom:1px solid #92400E;color:#451A03;padding:.5rem 1rem;font-size:.9rem}
+dialog{border:2px solid var(--bad);border-radius:8px;max-width:26rem}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--border);padding:.4rem;text-align:left;vertical-align:top}
+.sr{position:absolute;left:-9999px}
+.spin{display:inline-block;width:1em;height:1em;border:3px solid var(--border);border-top-color:var(--primary);border-radius:50%;vertical-align:-2px;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<div class="proto" role="note"><strong>Prototype, mock data only.</strong> No real book content, no network, nothing is stored (data lives in this page until reload). Trigger states by what you type: a question containing <code>outside</code> gives out of scope, <code>missing</code> gives no passage, <code>fail</code> gives an error, <code>scenario</code> in Scenario mode gives a clarification then a partial answer, anything else gives a full answer. Example citations below are invented.</div>
+<header><div class="wrap"><span class="brand">Archivist</span>
+<nav aria-label="Main"><a href="#ask" id="n-ask">Ask</a><a href="#saved" id="n-saved">Saved answers (<span id="count">0</span>)</a><a href="#trial" id="n-trial">Trial</a></nav></div></header>
+<main class="wrap" id="main" tabindex="-1"></main>
+<div class="sr" role="status" aria-live="polite" id="status"></div>
+<dialog id="dlg" aria-labelledby="dlg-t"><h2 id="dlg-t">Delete this entry permanently?</h2><p>This cannot be undone.</p><div class="row"><button id="dlg-cancel" autofocus>Cancel</button><button id="dlg-ok" class="danger">Delete</button></div></dialog>
+<script>
+(function(){
+var main=document.getElementById('main'),statusEl=document.getElementById('status');
+var saved=[],nextId=1,A={state:'idle',mode:'study',form:'Explanation',q:'',cur:null,answerState:null,savedFlag:false,clar:false,timer:null};
+var T={items:[]};
+for(var i=1;i<=10;i++)T.items.push({k:'Study question '+i,s:true});
+for(i=1;i<=5;i++)T.items.push({k:'Scenario '+i,s:false});
+var EX=['What does the book say about the purpose of a data governance council?','Scenario: a fictional team Acme Ltd has two customer lists with different IDs. What is a first step?','Explain the idea of a data quality dimension.'];
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function say(m){statusEl.textContent='';setTimeout(function(){statusEl.textContent=m},30)}
+function cnt(){document.getElementById('count').textContent=saved.length}
+var CIT='DAMA-DMBOK2, chapter 3 (example), section "Example Heading", page 99 (invented)';
+function mockAnswer(q,mode,form){
+ var l=q.toLowerCase();
+ if(l.indexOf('outside')>-1)return{t:'oos'};
+ if(l.indexOf('missing')>-1)return{t:'nop'};
+ if(l.indexOf('fail')>-1&&!A.failed){A.failed=true;return{t:'err'}}
+ A.failed=false;
+ if(mode==='scenario'||l.indexOf('scenario')>-1)return{t:'partial',supported:'Mock text: the book describes assessing the current state first (invented).',open:'Mock text: the book leaves open which tool to choose.',norule:true,cite:CIT};
+ var body={Explanation:'Mock explanation of the idea, in plain words.',Example:'Mock example using fictional values: Acme Ltd, customer 0001.',Reference:'Mock reference list: see the cited section.'}[form];
+ return{t:'full',text:body,cite:CIT};
+}
+function render(){
+ var h=location.hash||'#ask';
+ ['ask','saved','trial'].forEach(function(n){var a=document.getElementById('n-'+n);if('#'+n===h)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ document.title='Archivist prototype - '+h.slice(1);
+ if(h==='#saved')return renderSaved();
+ if(h==='#trial')return renderTrial();
+ renderAsk();
+}
+window.addEventListener('hashchange',function(){if(location.hash!=='#ask'&&A.state==='loading'){clearTimeout(A.timer)}A.state='idle';A.cur=null;A.savedFlag=false;A.q='';A.clar=false;render();main.focus()});
+function renderAsk(){
+ main.innerHTML='<h1>Ask</h1>'
+ +'<fieldset><legend>Mode</legend><label><input type="radio" name="mode" value="study"'+(A.mode==='study'?' checked':'')+'> Study</label><label><input type="radio" name="mode" value="scenario"'+(A.mode==='scenario'?' checked':'')+'> Scenario</label></fieldset>'
+ +'<div id="formsel"'+(A.mode==='study'?'':' hidden')+'><label for="form">Form</label><select id="form"><option>Explanation</option><option>Example</option><option>Reference</option></select></div>'
+ +'<p style="margin-top:1rem"><label for="q" id="ql">'+(A.mode==='study'?'Your question':'Your scenario')+'</label></p>'
+ +'<textarea id="q" aria-describedby="qerr hint">'+esc(A.q)+'</textarea><p id="hint" class="muted">Ctrl or Cmd+Enter to ask.</p><p id="qerr" class="field-err" hidden>Enter a question</p>'
+ +'<div class="row"><button class="primary" id="ask">Ask</button></div>'
+ +'<div id="panel" aria-live="polite" aria-atomic="false"></div>';
+ document.getElementById('form').value=A.form;
+ Array.prototype.forEach.call(document.getElementsByName('mode'),function(r){r.onchange=function(){A.mode=r.value;A.q=document.getElementById('q').value;renderAsk()}});
+ document.getElementById('form').onchange=function(e){A.form=e.target.value};
+ var q=document.getElementById('q');
+ q.onkeydown=function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit()}};
+ document.getElementById('ask').onclick=submit;
+ panel();
+}
+function submit(){
+ var q=document.getElementById('q'),err=document.getElementById('qerr');
+ if(!q.value.trim()){err.hidden=false;q.setAttribute('aria-invalid','true');q.focus();return}
+ err.hidden=true;q.removeAttribute('aria-invalid');
+ A.q=q.value;A.savedFlag=false;
+ var scen=A.mode==='scenario'&&!A.clar&&A.q.toLowerCase().indexOf('clarify')>-1;
+ start(function(){if(scen){A.state='clar'}else{A.cur=mockAnswer(A.q,A.mode,A.form);A.state=A.cur.t}});
+}
+function start(done){
+ A.state='loading';panel();
+ A.timer=setTimeout(function(){done();panel()},900);
+}
+function panel(){
+ var p=document.getElementById('panel'),a=document.getElementById('ask');if(!p)return;
+ a.disabled=A.state==='loading';
+ var s=A.state,h='';
+ if(s==='idle'){h='<div class="card"><p>Ask a question about the book. Answers always come with a citation, or say the book does not cover it.</p><p class="muted">Examples (fictional values; click to fill, not submit):</p><div class="examples row">'+EX.map(function(e,i){return'<button data-ex="'+i+'">'+esc(e)+'</button>'}).join('')+'</div><p class="muted">Tip: add the word "clarify" to a Scenario to see the single clarification.</p></div>'}
+ else if(s==='loading')h='<p><span class="spin" aria-hidden="true"></span> Searching the book...</p>';
+ else if(s==='clar')h='<div class="card"><h2>One question first</h2><p><label for="cr">Which system holds the master customer record? (mock)</label></p><input type="text" id="cr"><div class="row"><button class="primary" id="cc">Continue</button></div></div>';
+ else if(s==='oos')h='<div class="notice" role="status"><strong>Out of scope.</strong> This is not covered by the book, so no answer is given.</div>';
+ else if(s==='nop')h='<div class="notice" role="status"><strong>No passage found.</strong> No passage was found for this in the book. Try rephrasing.</div>';
+ else if(s==='err')h='<div class="notice err" role="alert"><strong>Something went wrong.</strong> Your question is kept.<div class="row"><button class="primary" id="retry">Retry</button></div></div>';
+ else if(s==='full'||s==='partial'){var c=A.cur;
+  h='<div class="card serif">'+(s==='full'?'<p>'+esc(c.text)+'</p>':'<h2>What the book supports</h2><p>'+esc(c.supported)+'</p><h2>What the book leaves open</h2><p>'+esc(c.open)+'</p>'+(c.norule?'<p><strong>The book gives no sequence or rule for this.</strong></p>':''))
+  +'<div class="cite" style="font-family:system-ui">Citation: '+esc(c.cite)+'</div></div>'
+  +'<div class="row"><button id="copy">Copy citation</button><button class="primary" id="save"'+(A.savedFlag?' disabled':'')+'>'+(A.savedFlag?'Saved':'Save answer')+'</button></div>'
+  +(A.savedFlag?'<p class="notice ok" role="status">Saved to Saved answers.</p>':'')}
+ p.innerHTML=h;
+ Array.prototype.forEach.call(p.querySelectorAll('[data-ex]'),function(b){b.onclick=function(){var q=document.getElementById('q');q.value=EX[b.dataset.ex];A.mode=b.dataset.ex==='1'?'scenario':'study';A.q=q.value;if(A.mode==='scenario'&&document.querySelector('[value=scenario]')){document.querySelector('[value=scenario]').checked=true;document.getElementById('formsel').hidden=true;document.getElementById('ql').textContent='Your scenario'}else{document.querySelector('[value=study]').checked=true;document.getElementById('formsel').hidden=false;document.getElementById('ql').textContent='Your question'}q.focus()}});
+ var g=function(i){return document.getElementById(i)};
+ if(g('retry'))g('retry').onclick=function(){start(function(){A.cur=mockAnswer(A.q,A.mode,A.form);A.state=A.cur.t})};
+ if(g('cc'))g('cc').onclick=function(){A.clar=true;start(function(){A.cur=mockAnswer(A.q,A.mode,A.form);A.state=A.cur.t})};
+ if(g('copy'))g('copy').onclick=function(){say('Citation copied (mock).')};
+ if(g('save'))g('save').onclick=function(){saved.unshift({id:nextId++,q:A.q,a:A.cur.t==='full'?A.cur.text:A.cur.supported+' Open: '+A.cur.open,c:A.cur.cite});A.savedFlag=true;cnt();panel();g('save').focus();say('Saved to Saved answers.')};
+ if(s==='err')g('retry').focus();if(s==='clar')g('cr').focus();
+}
+var editing=null,delId=null,delBtn=null;
+function renderSaved(){
+ var h='<h1>Saved answers</h1>';
+ if(!saved.length)h+='<div class="card"><p>No saved answers yet. Save an answer from the Ask screen.</p><p><a href="#ask">Go to Ask</a></p></div>';
+ saved.forEach(function(e){
+  if(editing===e.id)h+='<div class="card"><p><label for="eq">Question</label></p><textarea id="eq">'+esc(e.q)+'</textarea><p><label for="ea">Answer</label></p><textarea id="ea">'+esc(e.a)+'</textarea><p class="cite">Citation (read-only): '+esc(e.c)+'</p><p id="eerr" class="field-err" role="alert" hidden>Question and answer cannot be empty</p><div class="row"><button class="primary" id="es">Save changes</button><button id="ec">Cancel</button></div></div>';
+  else h+='<article class="card"><h2>'+esc(e.q)+'</h2><p class="serif">'+esc(e.a)+'</p><div class="cite">Citation: '+esc(e.c)+'</div><div class="row"><button class="small" data-ed="'+e.id+'">Edit<span class="sr"> entry: '+esc(e.q)+'</span></button><button class="small danger" data-del="'+e.id+'">Delete<span class="sr"> entry: '+esc(e.q)+'</span></button></div></article>'});
+ main.innerHTML=h;
+ Array.prototype.forEach.call(main.querySelectorAll('[data-ed]'),function(b){b.onclick=function(){editing=+b.dataset.ed;renderSaved();document.getElementById('eq').focus()}});
+ Array.prototype.forEach.call(main.querySelectorAll('[data-del]'),function(b){b.onclick=function(){delId=+b.dataset.del;delBtn=b;document.getElementById('dlg').showModal()}});
+ var es=document.getElementById('es');
+ if(es){es.onclick=function(){var q=document.getElementById('eq').value.trim(),a=document.getElementById('ea').value.trim();if(!q||!a){var er=document.getElementById('eerr');er.hidden=false;return}saved.forEach(function(e){if(e.id===editing){e.q=q;e.a=a}});editing=null;renderSaved();say('Changes saved.')};
+  document.getElementById('ec').onclick=function(){editing=null;renderSaved()}}
+}
+document.getElementById('dlg-cancel').onclick=function(){document.getElementById('dlg').close();if(delBtn&&document.contains(delBtn))delBtn.focus()};
+document.getElementById('dlg-ok').onclick=function(){document.getElementById('dlg').close();saved=saved.filter(function(e){return e.id!==delId});cnt();renderSaved();say('Entry deleted.');main.focus()};
+var TR={};
+function renderTrial(){
+ var h='<h1>Trial scoring</h1><p class="muted">Optional (UX-019). One attempt per item: a recorded verdict is locked.</p><table><caption class="sr">Trial items</caption><thead><tr><th scope="col">Item</th><th scope="col">Verified or helpful</th><th scope="col">Seconds</th><th scope="col">Result</th></tr></thead><tbody>';
+ T.items.forEach(function(it,i){var r=TR[i];
+  h+='<tr><th scope="row" style="font-weight:400">'+it.k+'</th>'+(r?'<td>'+(r.ok?'Yes':'No')+'</td><td>'+(it.s?r.sec:'n/a')+'</td><td>Locked</td>':'<td><label class="sr" for="v'+i+'">Verdict for '+it.k+'</label><select id="v'+i+'"><option value="">Choose</option><option value="y">Yes</option><option value="n">No</option></select></td><td>'+(it.s?'<label class="sr" for="t'+i+'">Seconds for '+it.k+'</label><input type="number" min="0" id="t'+i+'">':'n/a')+'</td><td><button class="small" data-r="'+i+'">Record</button></td>')+'</tr>'});
+ var sv=0,sc=0,sd=0;T.items.forEach(function(it,i){var r=TR[i];if(!r)return;if(it.s){sd++;if(r.ok&&r.sec<120)sv++}else if(r.ok)sc++});
+ h+='</tbody></table><div class="card" role="status" aria-live="polite"><p>Study: '+sv+' of 10 verified within 2 minutes (need 8). Scenarios: '+sc+' of 5 helpful (need 4).</p><p><strong>'+((sv>=8&&sc>=4)?'Pass':'Not yet passing')+'</strong></p></div>';
+ main.innerHTML=h;
+ Array.prototype.forEach.call(main.querySelectorAll('[data-r]'),function(b){b.onclick=function(){var i=+b.dataset.r,v=document.getElementById('v'+i).value;if(!v){document.getElementById('v'+i).focus();return}var t=document.getElementById('t'+i);TR[i]={ok:v==='y',sec:t?(+t.value||0):0};renderTrial();say('Verdict recorded and locked.')}});
+}
+cnt();render();
+})();
+</script>
+</body>
+</html>

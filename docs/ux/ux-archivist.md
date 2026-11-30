@@ -19,11 +19,12 @@
 - Phase PR: recorded in the PR body. BR-IDs trace through the UX-IDs below. No issue or ADR exists yet.
 - Journey source: `docs/ux/journey-archivist-ask-and-keep.puml`
 - State sources: `docs/ux/state-archivist-answer-panel.puml`, `docs/ux/state-archivist-saved-entry.puml`
+- Clickable prototype: `docs/ux/prototype-archivist.html` (single self-contained static file, no network, mock data only, keyboard operable). Open it directly in a browser; the banner at its top explains how to trigger each state (words `outside`, `missing`, `fail`, `scenario`/`clarify`).
 - Archify visual (one for this phase): `docs/ux/state-archivist-answer-panel.archify.html` with `.archify.json` and receipts (`.archify.finalize.json`, `.finalize-summary.json`, `.browser-check.json`, `.delivery.json`) in the same directory.
 
 ## Applicability
 
-The product has a user interface: a responsive web app used on a computer with internet access (BR-008). Phone and offline are out of scope, so no mobile-specific design or offline state is specified; the layout must still not break below 1024 px wide (no horizontal scroll at 320 px, as a floor). No prototype was built; the design is specified as screen contracts and states. Gap: no clickable prototype or visual mock-up (see Open questions).
+The product has a user interface: a responsive web app used on a computer with internet access (BR-008). Phone and offline are out of scope, so no mobile-specific design or offline state is specified; the layout must still not break below 1024 px wide (no horizontal scroll at 320 px, as a floor). A clickable prototype (`docs/ux/prototype-archivist.html`) covers the Ask, Saved answers and Trial screens and the states below, with invented content only. It is a UX aid, not production code: no stack, styling system or storage is implied, and its data lives in the page until reload. Remaining gap: it has not been exercised in an interactive browser session or with the owner (see Validation).
 
 ## Sources and users
 
@@ -100,6 +101,8 @@ Target: WCAG 2.2 AA for a desktop web app.
 
 ## UI acceptance criteria
 
+Prototype trace: the prototype demonstrates UX-001 to UX-005 (empty state, fictional examples, mode and form, empty-question message), UX-006 to UX-008 and UX-010 to UX-014 (loading, full and partial answers with citation, out of scope, no passage, one clarification, error with retry, Save), UX-015 to UX-017 (empty list, edit, permanent-delete confirmation) and UX-019 (locked trial verdicts). It does not demonstrate UX-009 (no storage by design, only that reload empties the page), UX-018 (time-based retention), UX-020 (to be verified on the real build), or UX-005's differing real answer content (mock text only).
+
 | ID | Criterion (observable) | BR | Evidence |
 | --- | --- | --- | --- |
 | UX-001 | Opening the private link shows the Ask screen with an empty state, a purpose line and no sign-in, account, sharing or export control. | BR-008, BR-015 | Manual check, DOM scan for such controls |
@@ -127,13 +130,13 @@ Coverage: BR-001 to BR-010, BR-013 to BR-015 have UX criteria. BR-011 (spend), B
 
 ## Validation and approval
 
-Validation performed here: PlantUML sources written and cross-checked against the BRD activity and the UX-IDs; the Archify visual passed `validate`, `deliver`, `check` and `browser-check` (Archify 3.0.1). Not done: no PlantUML render (not installed), no perceptual review of the Archify visual (finalize recommends checking route crossings), no clickable prototype, no user task observation with the owner, no contrast or screen reader test (no UI exists yet). These are checked at implementation and QA through UX-020.
+Validation performed here: PlantUML sources written and cross-checked against the BRD activity and the UX-IDs; the Archify visual passed `validate`, `deliver`, `check` and `browser-check` (Archify 3.0.1). Not done: no PlantUML render (not installed), no perceptual review of the Archify visual (finalize recommends checking route crossings), no user task observation with the owner, no interactive browser test of the prototype (the review pane could not script a local file; only JavaScript syntax was checked and the file was confirmed free of external URLs), no contrast or screen reader test (no UI exists yet). These are checked at implementation and QA through UX-020.
 
 Approval: Pending. The human UX/UI gate records the decision against the PR head SHA.
 
 ## Open questions
 
-1. Owner: accept the gap that no clickable prototype or mock-up exists? (Screen contracts and states are specified instead.)
+1. Owner: review the clickable prototype (`prototype-archivist.html`) and say whether the layout, wording and states are acceptable; confirm the gap that it is mock-only and untested with real answers.
 2. Owner: is the Trial scoring sheet (UX-019) built in the app or kept outside it? Default assumed: outside, UX-019 then not applicable.
 3. Owner: is the citation editable in a saved entry, or read-only? Default assumed: read-only (protects BR-002).
 4. Owner: is a cancel control during Loading needed? Default assumed: no (light use).
