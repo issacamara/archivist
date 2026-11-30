@@ -177,7 +177,10 @@ function render(){
  if(h==='#trial')return renderTrial();
  renderAsk();
 }
-window.addEventListener('hashchange',function(){clearTimeout(A.timer);A.state='idle';A.cur=null;A.savedFlag=false;A.q='';A.clar=false;render();main.focus()});
+function reset(){clearTimeout(A.timer);A.state='idle';A.cur=null;A.savedFlag=false;A.q='';A.clar=false;render();main.focus()}
+window.addEventListener('hashchange',reset);
+// Clicking the current nav item changes no hash, so hashchange never fires: reset here instead.
+Array.prototype.forEach.call(document.querySelectorAll('nav a[href^="#"]'),function(a){a.addEventListener('click',function(){if(a.getAttribute('href')===(location.hash||'#ask'))reset()})});
 function renderAsk(){
  main.innerHTML='<h1>Ask the book</h1><p class="lead">Answers come from your DAMA-DMBOK2 copy, with a citation, or the app says the book does not cover it.</p>'
  +'<div class="compose"><fieldset class="seg"><legend>Mode</legend><label><input type="radio" name="mode" value="study"'+(A.mode==='study'?' checked':'')+'><span>Study</span></label><label><input type="radio" name="mode" value="scenario"'+(A.mode==='scenario'?' checked':'')+'><span>Scenario</span></label></fieldset>'
