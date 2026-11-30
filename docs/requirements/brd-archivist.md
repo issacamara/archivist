@@ -156,7 +156,7 @@ Assumptions still awaiting confirmation: A3, A7. Deferred: A9, A10. Owner decisi
 
 Confirmed (by owner at intake, relayed): single user, English only, one edition, 11 areas, citation form, save selected answers, two modes, acceptance thresholds, exclusions, generic names and fictional values, retain only selected entries, computer with internet. Affected: BR-001 to BR-010.
 
-Domain and compliance: no regulated data in scope. The only exposure is copyright and licence terms of the book, flagged for owner or qualified review (BR-012).
+Domain and compliance: no regulated data in scope. The only exposure is copyright and licence terms of the book, covered by the owner statement recorded under BR-012 (no legal conclusion drawn).
 
 ## Approval and questions
 
