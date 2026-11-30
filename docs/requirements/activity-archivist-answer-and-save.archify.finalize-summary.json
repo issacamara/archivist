@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.json",
-    "sha256": "f2edfae4bfe3dc9c41fc0ce2dfb7ced99b535174cc1de3cfa1fa8e05722fddb2",
-    "bytes": 3274
+    "sha256": "d3aa191fc4e04aa8b3e514dad2428d8cd09452376bfab3be542b8b04e2aa8126",
+    "bytes": 4134
   },
   "artifact": {
     "path": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.html",
-    "sha256": "a0a4bd2cc0fec273cb68098f9f357f5ab08839f218a50e24139295afdd4ee3b1",
-    "bytes": 759284
+    "sha256": "d6583bce324ede0e969574b5de70a842e76ae7aea9ad1342f2c8c0b57baa2b56",
+    "bytes": 765433
   },
   "gates": {
     "validate": "pass",
@@ -45,5 +45,5 @@
     "eventKey": "archify@sha256:932d915f83fdbf44796cc6b20b085455a763491306e1b8dee92047e11dddc0ea"
   },
   "visualReview": "not-requested",
-  "durationMs": 5484
+  "durationMs": 4160
 }

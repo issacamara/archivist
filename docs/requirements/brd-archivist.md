@@ -27,15 +27,15 @@ Problem: The owner needs reliable, citable answers from DAMA-DMBOK2 across its 1
 User: one person, the owner (single user, personal use). Payer and approver and auditor are the same person. No colleague access.
 
 Outcomes:
-1. A study question gets an answer the owner can verify against a cited chapter and section quickly.
+1. A study question gets an answer the owner can verify against a cited chapter, section heading and page quickly.
 2. A practical scenario gets a recommended first step when the book supports one, and an honest statement when it does not.
 3. Useful answers can be kept, and only those.
 
-Without the system today: manual lookup in the digital copy. Failure cost: wasted time, or acting on advice wrongly attributed to the book.
+Without the system today: the owner searches the PDF by hand. Failure cost: wasted time, or acting on advice wrongly attributed to the book.
 
 ## Scope and business rules
 
-In scope: one source (the owner's DAMA-DMBOK2 2nd ed. digital copy), English, all 11 knowledge areas, study mode (explanation, example, reference), practical-scenario mode, saved answers, trial on a computer with internet access.
+In scope: one source (the owner's DAMA-DMBOK2 2nd ed. PDF copy), English, all 11 knowledge areas, study mode (explanation, example, reference), practical-scenario mode, saved answers, trial on a computer with internet access.
 
 Exclusions (confirmed at intake): other sources, editions and languages (TOGAF is a candidate for later, not blocking); colleague access; sharing and export; confidential records; automatic retention of full conversations; phone and offline use.
 
@@ -77,9 +77,9 @@ Edge cases: question spans several knowledge areas (cite each, assumed); passage
 
 ## Acceptance criteria
 
-Verification approach: owner-run trial using the 10 Appendix A questions and 5 Appendix B scenarios, scored with the rubric below. Rubric is assumed pending owner confirmation.
+Verification approach: owner-run trial using the 10 Appendix A questions and 5 Appendix B scenarios, scored with the rubric below. The owner confirmed the drafted rubric (A4).
 
-Rubric (assumed):
+Rubric (confirmed by owner, A4):
 - Verified correct: the owner opens the cited passage and the answer's claims match it, with no claim unsupported by it. Partial credit is not counted; an honest "book does not say" counts as correct only if the book indeed does not say.
 - Timing: starts at question submission, ends at the owner's verdict, and includes the passage check.
 - Helpful scenario: (a) the first step or the open-choice statement is backed by a cited passage; (b) any non-book content is labelled as not from the book (BR-013); (c) at most one clarification, and only on a fact that matters; (d) the owner would act on it or find it a useful starting point.
@@ -87,7 +87,7 @@ Rubric (assumed):
 | ID | Criterion (observable) | BR | Verification |
 | --- | --- | --- | --- |
 | AC-001 | The 10 agreed Appendix A questions cover all 11 knowledge areas (Q10 pairs Metadata Management and Data Quality) and each returns a book-based answer. Extra questions are optional and not scored unless the owner agrees. | BR-001 | Trial |
-| AC-002 | 100 percent of trial answers show chapter and section that exist in the owned copy; no invented citation. | BR-002 | Owner checks each citation |
+| AC-002 | 100 percent of trial answers show a chapter, section heading and page number that exist in the owned PDF; no invented citation. | BR-002 | Owner checks each citation |
 | AC-003 | A study question can be answered in each form: explanation, example, reference. | BR-003 | Spot check across the trial |
 | AC-004 | Where the book supports a first step, the scenario answer gives it with citation. | BR-004 | Appendix B scenarios |
 | AC-005 | Where the book leaves choice open, the answer says so rather than naming a winner; a clarification appears at most once per scenario, only for a fact that changes the answer. | BR-004, BR-013 | Appendix B scenarios 3 and 4 as likely probes |
@@ -100,7 +100,7 @@ Rubric (assumed):
 | AC-012 | At least 8 of 10 study questions verified correct, each within 2 minutes (rubric), scored once with one attempt per item and no retry. | BR-010 | Trial scoring sheet |
 | AC-013 | At least 4 of 5 practical scenarios judged helpful with supporting citation (rubric), scored once, no retry. | BR-010 | Trial scoring sheet |
 | AC-014 | Trial spend is reported after the trial (no cap). Owner states a recurring cost ceiling afterwards (deferred); measured run cost is then at or under it. | BR-011 | Spend report; owner decision |
-| AC-015 | The owner statement on personal-use terms (below) is recorded before the trial uses real book text; it covers cloud storage or indexing and sending passages to an external model. | BR-012 | Owner statement recorded in this BRD and the decision comment |
+| AC-015 | The owner statement on personal-use terms (log row A2) is recorded before the trial uses real book text; it covers cloud storage or indexing and sending passages to an external model. | BR-012 | Owner statement recorded in this BRD and the decision comment |
 | AC-016 | Every citation shows chapter, section heading and page number matching the PDF page numbers; the exact edition and printing is written down once the owner supplies it. | BR-002, BR-014 | Owner checks each citation against the PDF; edition recorded by owner |
 | AC-017 | The owner can delete and edit any saved entry; deleted entries are gone, with no undo and no auto-expiry of kept entries. | BR-006 | Save, edit, delete, inspect storage |
 | AC-018 | When a new source is added, the full acceptance trial (AC-012, AC-013) is run again before the source is relied on. | BR-010 | Owner decision record per added source |
@@ -128,7 +128,8 @@ Trial results are pending; no KPI value is claimed yet. There is no ongoing succ
 
 - Use cases: `docs/requirements/use-case-archivist.puml`
 - Core activity: `docs/requirements/activity-archivist-answer-and-save.puml`
-- Archify visual (one per phase PR, for the activity): `docs/requirements/activity-archivist-answer-and-save.archify.html`, with source JSON and receipts alongside (`*.archify.finalize.json`, `*.finalize-summary.json`, `*.browser-check.json`, `*.delivery.json`). Finalize passed all four gates (Archify 3.0.1, showcase). Fidelity note: the visual places the clarification as a branch off Compose answer; the PlantUML asks it before retrieval, and the visual omits the multi-area and no-passage edge cases.
+- Archify visual (one per phase PR, for the activity): `docs/requirements/activity-archivist-answer-and-save.archify.html`, with source JSON `activity-archivist-answer-and-save.archify.json` and receipts alongside (`*.archify.finalize.json`, `*.finalize-summary.json`, `*.browser-check.json`, `*.delivery.json`). Regenerated against BRD head 7124882; finalize passed all four gates (Archify 3.0.1, showcase).
+- Fidelity: the visual shows clarification before retrieval, multi-area citation, out-of-scope and no-passage stops, partial or no-rule answers, save, edit or delete and the link-only access note. It merges the retrieve and answer steps into one node, shows edit and delete as one node (edit keeps the entry), and omits the 'nothing selected' detail beyond a drop branch. The `.puml` sources were not rendered with PlantUML (not installed); the use-case model adds UC-9 and UC-10, which the visual carries as nodes rather than actors.
 
 ## Traceability to thresholds
 
@@ -157,7 +158,7 @@ Assumptions still awaiting confirmation: none open except items listed under App
 
 | # | Question | Assumed answer | Status | BR-IDs |
 | --- | --- | --- | --- | --- |
-| A1 | Hosting. | Owner decision: accept the factory GCP target, no exception. Access stays single-user. | Confirmed (owner, 2026-11-30) | BR-008 |
+| A1 | Hosting. | Owner decision: accept the factory GCP target, no exception. Intended use stays single-user (see A16 for the access-method conflict). | Confirmed (owner, 2026-11-30) | BR-008 |
 | A2 | Copyright and data flow. | Owner statement: the terms for their copy cover cloud storage or indexing and sending passages to an external model. Recorded as the owner's statement; no legal conclusion is drawn by the factory. | Confirmed (owner statement, 2026-11-30) | BR-012 |
 | A3 | Book copy and citations. | Owner: PDF with fixed page numbers. Citations include chapter, section heading and page number. Exact edition and printing not given: stays one open item. | Confirmed (owner, 2026-11-30); edition open | BR-002, BR-014 |
 | A4 | Rubric for verified and helpful. | Owner: keep the drafted rubric under Acceptance criteria. | Confirmed (owner, 2026-11-30) | BR-010 |

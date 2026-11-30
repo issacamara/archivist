@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "workflow",
   "quality": "showcase",
-  "startedAt": "2026-11-30T00:00:50.910Z",
+  "startedAt": "2026-11-30T17:40:18.958Z",
   "specification": {
     "path": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.json",
-    "sha256": "f2edfae4bfe3dc9c41fc0ce2dfb7ced99b535174cc1de3cfa1fa8e05722fddb2",
-    "bytes": 3274
+    "sha256": "d3aa191fc4e04aa8b3e514dad2428d8cd09452376bfab3be542b8b04e2aa8126",
+    "bytes": 4134
   },
   "artifact": {
     "path": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.html",
-    "sha256": "a0a4bd2cc0fec273cb68098f9f357f5ab08839f218a50e24139295afdd4ee3b1",
-    "bytes": 759284
+    "sha256": "d6583bce324ede0e969574b5de70a842e76ae7aea9ad1342f2c8c0b57baa2b56",
+    "bytes": 765433
   },
   "stages": {
     "validate": {
@@ -38,8 +38,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "f2edfae4bfe3dc9c41fc0ce2dfb7ced99b535174cc1de3cfa1fa8e05722fddb2",
-          "bytes": 3274
+          "sha256": "d3aa191fc4e04aa8b3e514dad2428d8cd09452376bfab3be542b8b04e2aa8126",
+          "bytes": 4134
         },
         "validation": {
           "checksPassed": 9,
@@ -54,7 +54,7 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 370,
+      "durationMs": 381,
       "command": [
         "/opt/homebrew/Cellar/node/26.8.1/bin/node",
         "/Users/issacamara/.codex/skills/archify/bin/archify.mjs",
@@ -68,19 +68,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "4ed9c9ae-824a-439b-bc1d-975b02136b8e",
+        "receiptId": "038d3c6e-1068-4a9d-8956-2680cb203749",
         "ok": true,
         "command": "deliver",
         "type": "workflow",
         "input": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.json",
         "output": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.html",
         "specification": {
-          "sha256": "f2edfae4bfe3dc9c41fc0ce2dfb7ced99b535174cc1de3cfa1fa8e05722fddb2",
-          "bytes": 3274
+          "sha256": "d3aa191fc4e04aa8b3e514dad2428d8cd09452376bfab3be542b8b04e2aa8126",
+          "bytes": 4134
         },
         "artifact": {
-          "sha256": "a0a4bd2cc0fec273cb68098f9f357f5ab08839f218a50e24139295afdd4ee3b1",
-          "bytes": 759284
+          "sha256": "d6583bce324ede0e969574b5de70a842e76ae7aea9ad1342f2c8c0b57baa2b56",
+          "bytes": 765433
         },
         "validation": {
           "checksPassed": 9,
@@ -106,7 +106,7 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 139,
+      "durationMs": 208,
       "command": [
         "/opt/homebrew/Cellar/node/26.8.1/bin/node",
         "/Users/issacamara/.codex/skills/archify/bin/archify.mjs",
@@ -118,8 +118,8 @@
         "ok": true,
         "file": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.html",
         "artifact": {
-          "sha256": "a0a4bd2cc0fec273cb68098f9f357f5ab08839f218a50e24139295afdd4ee3b1",
-          "bytes": 759284
+          "sha256": "d6583bce324ede0e969574b5de70a842e76ae7aea9ad1342f2c8c0b57baa2b56",
+          "bytes": 765433
         },
         "checks": [
           {
@@ -186,16 +186,16 @@
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": 70.3,
+            "minLabelRouteClearance": 18,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
-            "minProjectedNodeTextPx": 8,
+            "minProjectedNodeTextPx": 6.5278846153846155,
             "maxBends": 2,
             "routesOverSuggestedBends": 0,
-            "maxStretch": 1.108,
+            "maxStretch": 1,
             "routesOverSuggestedStretch": 0,
-            "minSegmentPx": 20,
-            "minInteriorSegmentPx": 252,
+            "minSegmentPx": 22,
+            "minInteriorSegmentPx": 96,
             "shortSegmentCount": 0,
             "shortEndpointSegmentCount": 0,
             "shortInteriorSegmentCount": 0,
@@ -227,22 +227,22 @@
             "hardFloorMet": true,
             "minimumOwner": {
               "kind": "node",
-              "id": "ask"
+              "id": "nopass"
             },
-            "minimumSourceTextPx": 8,
-            "minimumProjectedTextPx": 8,
-            "semanticTextCount": 26
+            "minimumSourceTextPx": 7.3,
+            "minimumProjectedTextPx": 6.5278846153846155,
+            "semanticTextCount": 33
           },
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "4ed9c9ae-824a-439b-bc1d-975b02136b8e"
+        "deliveryReceiptId": "038d3c6e-1068-4a9d-8956-2680cb203749"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 4814,
+      "durationMs": 3333,
       "command": [
         "/opt/homebrew/Cellar/node/26.8.1/bin/node",
         "/Users/issacamara/.codex/skills/archify/bin/archify.mjs",
@@ -260,11 +260,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "4ed9c9ae-824a-439b-bc1d-975b02136b8e",
+        "deliveryReceiptId": "038d3c6e-1068-4a9d-8956-2680cb203749",
         "artifact": {
           "path": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.html",
-          "sha256": "a0a4bd2cc0fec273cb68098f9f357f5ab08839f218a50e24139295afdd4ee3b1",
-          "bytes": 759284
+          "sha256": "d6583bce324ede0e969574b5de70a842e76ae7aea9ad1342f2c8c0b57baa2b56",
+          "bytes": 765433
         },
         "state": {
           "detail": "read",
@@ -295,67 +295,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1296,
-              "diagramWidth": 1266,
+              "readerWidth": 1206,
+              "diagramWidth": 1176,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 52,
                 "diagramChromePx": 78,
                 "svgPx": 746,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 148,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 73,
-                  "spaceAboveNodesPx": 59,
-                  "spaceBelowNodesPx": 17
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 148,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 95,
-                  "spaceAboveNodesPx": 48,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 148,
+                  "heightPx": 120,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 120,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 120,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 95,
-                  "spaceAboveNodesPx": 48,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 120,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -387,67 +399,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1353,
-              "diagramWidth": 1323,
+              "readerWidth": 1259,
+              "diagramWidth": 1229,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 780,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 155,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 76,
-                  "spaceAboveNodesPx": 61,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 155,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 99,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 155,
+                  "heightPx": 125,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 125,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 125,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 99,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 125,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -479,67 +503,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1489,
-              "diagramWidth": 1459,
+              "readerWidth": 1385,
+              "diagramWidth": 1355,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 171,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 84,
-                  "spaceAboveNodesPx": 68,
-                  "spaceBelowNodesPx": 19
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 171,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 110,
-                  "spaceAboveNodesPx": 55,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 171,
+                  "heightPx": 138,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 138,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 138,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 110,
-                  "spaceAboveNodesPx": 55,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 138,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -571,67 +607,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1886,
-              "diagramWidth": 1836,
+              "readerWidth": 1755,
+              "diagramWidth": 1705,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 215,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 85,
-                  "spaceBelowNodesPx": 24
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 215,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 138,
-                  "spaceAboveNodesPx": 69,
-                  "spaceBelowNodesPx": 8
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 215,
+                  "heightPx": 174,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 174,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 174,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 138,
-                  "spaceAboveNodesPx": 69,
-                  "spaceBelowNodesPx": 8
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 174,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -716,67 +764,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1296,
-              "diagramWidth": 1266,
+              "readerWidth": 1206,
+              "diagramWidth": 1176,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 52,
                 "diagramChromePx": 78,
                 "svgPx": 746,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 148,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 73,
-                  "spaceAboveNodesPx": 59,
-                  "spaceBelowNodesPx": 17
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 148,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 95,
-                  "spaceAboveNodesPx": 48,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 148,
+                  "heightPx": 120,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 120,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 120,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 95,
-                  "spaceAboveNodesPx": 48,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 120,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -808,67 +868,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1353,
-              "diagramWidth": 1323,
+              "readerWidth": 1259,
+              "diagramWidth": 1229,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 780,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 155,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 76,
-                  "spaceAboveNodesPx": 61,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 155,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 99,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 155,
+                  "heightPx": 125,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 125,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 125,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 99,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 125,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -900,67 +972,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1489,
-              "diagramWidth": 1459,
+              "readerWidth": 1385,
+              "diagramWidth": 1355,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 171,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 84,
-                  "spaceAboveNodesPx": 68,
-                  "spaceBelowNodesPx": 19
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 171,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 110,
-                  "spaceAboveNodesPx": 55,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 171,
+                  "heightPx": 138,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 138,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 138,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 110,
-                  "spaceAboveNodesPx": 55,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 138,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -992,67 +1076,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1886,
-              "diagramWidth": 1836,
+              "readerWidth": 1755,
+              "diagramWidth": 1705,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 215,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 85,
-                  "spaceBelowNodesPx": 24
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 215,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 138,
-                  "spaceAboveNodesPx": 69,
-                  "spaceBelowNodesPx": 8
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 215,
+                  "heightPx": 174,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 174,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 174,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 138,
-                  "spaceAboveNodesPx": 69,
-                  "spaceBelowNodesPx": 8
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 174,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1089,67 +1185,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1296,
-              "diagramWidth": 1266,
+              "readerWidth": 1206,
+              "diagramWidth": 1176,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 52,
                 "diagramChromePx": 78,
                 "svgPx": 746,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 148,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 73,
-                  "spaceAboveNodesPx": 59,
-                  "spaceBelowNodesPx": 17
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 148,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 95,
-                  "spaceAboveNodesPx": 48,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 148,
+                  "heightPx": 120,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 120,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 120,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 95,
-                  "spaceAboveNodesPx": 48,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 120,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 77,
+                  "spaceAboveNodesPx": 38,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1181,67 +1289,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1353,
-              "diagramWidth": 1323,
+              "readerWidth": 1259,
+              "diagramWidth": 1229,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 780,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 155,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 76,
-                  "spaceAboveNodesPx": 61,
-                  "spaceBelowNodesPx": 18
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 155,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 99,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 155,
+                  "heightPx": 125,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 125,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 125,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 99,
-                  "spaceAboveNodesPx": 50,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 125,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 80,
+                  "spaceAboveNodesPx": 40,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1273,67 +1393,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1489,
-              "diagramWidth": 1459,
+              "readerWidth": 1385,
+              "diagramWidth": 1355,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 171,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 84,
-                  "spaceAboveNodesPx": 68,
-                  "spaceBelowNodesPx": 19
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 171,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 110,
-                  "spaceAboveNodesPx": 55,
-                  "spaceBelowNodesPx": 6
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 171,
+                  "heightPx": 138,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 138,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 138,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 110,
-                  "spaceAboveNodesPx": 55,
-                  "spaceBelowNodesPx": 6
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 138,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 89,
+                  "spaceAboveNodesPx": 44,
+                  "spaceBelowNodesPx": 5
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1365,67 +1497,79 @@
               "readerOverflow": null,
               "readerFit": null,
               "ok": true,
-              "readerWidth": 1886,
-              "diagramWidth": 1836,
+              "readerWidth": 1755,
+              "diagramWidth": 1705,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 534
+                "viewBoxHeight": 660
               },
-              "viewBoxWidth": 906,
+              "viewBoxWidth": 1040,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
-                  "heightPx": 215,
-                  "nodeCount": 3,
-                  "nodeIds": [
-                    "ask",
-                    "clarify",
-                    "check"
-                  ],
-                  "nodeSpanPx": 105,
-                  "spaceAboveNodesPx": 85,
-                  "spaceBelowNodesPx": 24
-                },
-                {
-                  "frameId": "lane-1",
-                  "heightPx": 215,
-                  "nodeCount": 4,
-                  "nodeIds": [
-                    "scope",
-                    "compose",
-                    "cite",
-                    "save"
-                  ],
-                  "nodeSpanPx": 138,
-                  "spaceAboveNodesPx": 69,
-                  "spaceBelowNodesPx": 8
-                },
-                {
-                  "frameId": "lane-2",
-                  "heightPx": 215,
+                  "heightPx": 174,
                   "nodeCount": 3,
                   "nodeIds": [
                     "oos",
                     "partial",
+                    "nopass"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 174,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "scope",
+                    "answer"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 174,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "ask",
+                    "clarify",
+                    "check",
                     "discard"
                   ],
-                  "nodeSpanPx": 138,
-                  "spaceAboveNodesPx": 69,
-                  "spaceBelowNodesPx": 8
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 174,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "gone",
+                    "manage",
+                    "saved"
+                  ],
+                  "nodeSpanPx": 111,
+                  "spaceAboveNodesPx": 56,
+                  "spaceBelowNodesPx": 7
                 }
               ],
-              "minimumProjectedNodeTextPx": 8,
-              "minimumProjectedNonEdgeTextPx": 8,
+              "minimumProjectedNodeTextPx": 7.3,
+              "minimumProjectedNonEdgeTextPx": 7.3,
               "minimumProjectedEdgeTextPx": 8,
-              "minimumProjectedNodeText": "study or scenario",
+              "minimumProjectedNodeText": "says so, no citation made up",
               "minimumProjectedNodeTextDetail": "context",
               "minimumProjectedNodeTextOwner": {
                 "kind": "node",
-                "id": "ask"
+                "id": "nopass"
               },
               "minimumRequiredNodeTextPx": 6,
               "readabilityOk": true,
@@ -1462,8 +1606,8 @@
     "browserCheckReceipt": "/Users/issacamara/Developer/archivist-business/docs/requirements/activity-archivist-answer-and-save.archify.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-11-30T00:00:56.393Z",
-  "durationMs": 5484,
+  "finishedAt": "2026-11-30T17:40:23.115Z",
+  "durationMs": 4160,
   "update": {
     "status": "update_available",
     "installedVersion": "3.0.1",
