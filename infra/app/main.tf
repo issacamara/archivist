@@ -328,7 +328,7 @@ resource "google_cloud_run_v2_service" "app" {
   ]
 }
 
-# Only the IAP service agent may invoke the service (T1). Never allUsers.
+# Only the IAP service agent may invoke the service (T1). No public principal.
 resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
   project  = var.project_id
   location = var.region
