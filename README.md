@@ -37,3 +37,11 @@ terraform output
 Outputs for `infra/app` and the workflows: `workload_identity_provider`, `deployer_service_account_email`, `planner_service_account_email`, `state_bucket`. The deployer is not granted `roles/iam.serviceAccountUser` project-wide; `infra/app` grants it on the service accounts it creates.
 
 Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/bootstrap init -backend=false && terraform -chdir=infra/bootstrap validate`, `tflint --chdir infra/bootstrap`, `trivy config infra/bootstrap`.
+
+## App infrastructure (infra/app)
+
+`infra/app` holds the workload resources for one environment (same code for dev and prod): project services, Artifact Registry, corpus bucket, Firestore, the `gemini-api-key` and `iap-oauth-client-secret` secret containers, runtime and ingest service accounts, the Cloud Run service with native IAP (`iap_enabled`, max 1 instance, concurrency 8), the IAP bindings, and the `archivist-ingest` job. CI applies it; agents never do (ADR-005). Select the environment with `-backend-config=env/<env>.backend.hcl` and `-var-file=env/<env>.tfvars` (copy the `.tfvars.example`; real tfvars stay out of Git).
+
+Owner steps before the first plan: apply `infra/bootstrap` (it enables `cloudresourcemanager.googleapis.com`; if you plan before bootstrap finished, enable that API yourself first, Terraform needs it to read the project); create the OAuth consent screen and IAP OAuth client and add its secret as a version of `iap-oauth-client-secret`; add a version to `gemini-api-key` (the service references both `latest`); set `owner_email` and later `iap_oauth_client_id`; for dev set `prod_deployer_email` so the prod deployer can read the dev repository.
+
+Notes: the deployer gets `roles/iam.serviceAccountUser` only on the runtime and ingest accounts. The provider has no write-only argument for the IAP OAuth client secret, so that secret is stored in state (T12, private state bucket). `iap_enabled` exists only in the `google-beta` provider, hence both providers are pinned to `~> 7.30`. Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/app init -backend=false && terraform -chdir=infra/app validate`, `tflint --chdir infra/app`, `trivy config infra/app`.

@@ -1,0 +1,88 @@
+variable "project_id" {
+  description = "GCP project ID of this environment (dev-archivist or prod-archivist)."
+  type        = string
+}
+
+variable "environment" {
+  description = "Environment name (dev or prod). Prod additionally reads the dev Artifact Registry repository."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "prod"], var.environment)
+    error_message = "environment must be dev or prod."
+  }
+}
+
+variable "region" {
+  description = "Region for all regional resources."
+  type        = string
+  default     = "europe-west1"
+}
+
+variable "owner_email" {
+  description = "Google account of the owner. Only IAP accessor besides the deployer SA. No default, never hard-coded."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+$", var.owner_email))
+    error_message = "owner_email must be an email address."
+  }
+}
+
+variable "image" {
+  description = "Container image for the first apply only (placeholder). Later applies ignore image changes; the deploy workflow rolls digests."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
+variable "primary_model_id" {
+  description = "Primary generation model (free-tier Gemini API)."
+  type        = string
+  default     = "gemini-2.5-flash"
+}
+
+variable "fallback_model_id" {
+  description = "Fallback generation model, used on quota, rate limit, 5xx or timeout."
+  type        = string
+  default     = "gemini-2.5-flash-lite"
+}
+
+variable "embedding_model_id" {
+  description = "Single embedding model for index and queries. Changing it requires re-ingest."
+  type        = string
+  default     = "gemini-embedding-001"
+}
+
+variable "model_backend" {
+  description = "gemini_api (free tier) or vertex (paid upgrade path only, ADR-007)."
+  type        = string
+  default     = "gemini_api"
+
+  validation {
+    condition     = contains(["gemini_api", "vertex"], var.model_backend)
+    error_message = "model_backend must be gemini_api or vertex."
+  }
+}
+
+variable "iap_oauth_client_id" {
+  description = "ID of the IAP OAuth client the owner created in the console (custom client, no organisation). Empty until created."
+  type        = string
+  default     = ""
+}
+
+variable "ask_daily_limit" {
+  description = "Maximum asks per day (cost and quota guard)."
+  type        = number
+  default     = 200
+
+  validation {
+    condition     = var.ask_daily_limit >= 1
+    error_message = "ask_daily_limit must be at least 1."
+  }
+}
+
+variable "prod_deployer_email" {
+  description = "Prod deployer SA email (deployer@<prod project>.iam.gserviceaccount.com); granted reader on the dev repo. Used only when environment is dev."
+  type        = string
+  default     = ""
+}
