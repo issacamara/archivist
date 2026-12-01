@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+import sys, json, os
+a = sys.argv[1:]
+st = os.environ["SIM_STATE"]; sc = json.load(open(st + "/scenario.json"))
+open(os.environ["SIM_CALLS"], "a").write("docker " + " ".join(a) + "\n")
+assert a[:2] == ["buildx", "build"] and "--push" in a
+mf = a[a.index("--metadata-file") + 1]
+d = sc.get("digest", "ok")
+if d == "ok": json.dump({"containerimage.digest": "sha256:" + "a" * 64, "image.name": "x"}, open(mf, "w"))
+elif d == "missing": json.dump({"image.name": "x"}, open(mf, "w"))
+elif d == "tagged": json.dump({"containerimage.digest": "latest"}, open(mf, "w"))
+if sc.get("fail") == "build": sys.exit(1)
