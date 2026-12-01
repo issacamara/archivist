@@ -6,6 +6,7 @@ export type AskResult = Schemas["AskResult"];
 export type Citation = Schemas["Citation"];
 export type EntryCreate = Schemas["EntryCreate"];
 export type Entry = Schemas["Entry"];
+export type EntryUpdate = Schemas["EntryUpdate"];
 
 /** Non-2xx response; `code` is the contract Error.error value when the body had one. */
 export class ApiError extends Error {
@@ -34,3 +35,8 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const ask = (req: AskRequest) => send<AskResult>("POST", "/api/ask", req);
 export const createEntry = (req: EntryCreate) => send<Entry>("POST", "/api/entries", req);
+export const listEntries = () => send<Entry[]>("GET", "/api/entries");
+export const updateEntry = (id: string, req: EntryUpdate) =>
+  send<Entry>("PATCH", `/api/entries/${encodeURIComponent(id)}`, req);
+export const deleteEntry = (id: string) =>
+  send<void>("DELETE", `/api/entries/${encodeURIComponent(id)}`);
