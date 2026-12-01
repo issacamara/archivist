@@ -7,7 +7,9 @@ uuid4 hex. The store interface (`create`, `list`, `update`, `delete`) has a Fire
 implementation and an in-memory fake in tests.
 """
 
+import logging
 import re
+import threading
 import uuid
 from datetime import UTC, datetime
 from typing import Protocol
@@ -15,7 +17,9 @@ from typing import Protocol
 from fastapi import FastAPI, Request, Response
 
 from archivist.api import ApiError, EntryCreate, EntryUpdate
+from archivist.citations import build_citations, citable
 
+log = logging.getLogger(__name__)
 SCHEMA_VERSION = 1
 MAX_CITATION_IDS = 20  # one answer cites a handful of passages
 LIST_LIMIT = 500  # BR-006 expects under 200 entries; no paging needed
@@ -95,40 +99,23 @@ def _now() -> datetime:
     return now.replace(microsecond=now.microsecond // 1000 * 1000)
 
 
-def build_citation(passages) -> list[dict]:
-    """One citation per (chapter, section): printed page or first-last range."""
-    groups: dict[tuple[str, str], list] = {}
-    for p in passages:
-        groups.setdefault((p.chapter, p.section), []).append(p)
-    out = []
-    for (chapter, section), ps in groups.items():
-        start, end = ps[0].page_start, ps[-1].page_end
-        out.append(
-            {
-                "chapter": chapter,
-                "section": section,
-                "page": start if start == end else f"{start}-{end}",
-                "chunk_ids": [p.id for p in ps],
-            }
-        )
-    return out
-
-
 def install(app: FastAPI, store: EntryStore | None, project: str | None = None) -> None:
     """Register /api/entries routes. A None store is built on first use (Firestore)."""
-    holder = {"store": store}
+    holder, lock = {"store": store}, threading.Lock()
 
     def get_store() -> EntryStore:
-        if holder["store"] is None:
-            holder["store"] = FirestoreStore(project)
-        return holder["store"]
+        with lock:  # concurrent first requests build one client
+            if holder["store"] is None:
+                holder["store"] = FirestoreStore(project)
+            return holder["store"]
 
-    def call(fn, *args):
-        """Store errors become a generic 503; no Firestore text is ever returned."""
+    def call(fn):
+        """Store errors become a generic 500; only the exception class is logged."""
         try:
-            return fn(*args)
-        except Exception:
-            raise ApiError(503, "internal", "Saved entries are unavailable. Try again.")
+            return fn()
+        except Exception as exc:
+            log.error("entries_store_error type=%s", type(exc).__name__)
+            raise ApiError(500, "internal", "Saved entries are unavailable.")
 
     def check_id(entry_id: str) -> None:
         if not _ID.fullmatch(
@@ -150,13 +137,14 @@ def install(app: FastAPI, store: EntryStore | None, project: str | None = None) 
         if retriever is None:
             raise ApiError(503, "not_ready", "The book index is not ready.")
         passages = retriever.get_many(ids)
-        if len(passages) != len(ids):  # unknown id: never trust client text
+        # unknown id or no printed page (ask never cites those): never trust client text
+        if len(passages) != len(ids) or not all(citable(p) for p in passages):
             raise ApiError(400, "validation", "Invalid request: citation_ids")
         now = _now()
         doc = {
             "question": body.question,
             "answer": body.answer,
-            "citation": build_citation(passages),
+            "citation": build_citations(passages),
             "created_at": now,
             "updated_at": now,
             "schema_version": SCHEMA_VERSION,

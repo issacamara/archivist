@@ -106,9 +106,15 @@ def test_save_stores_exactly_resolved_citation_and_timestamps(client, store):
         {
             "chapter": "Chapter 3",
             "section": "Activities",
-            "page": "78-79",
-            "chunk_ids": ["c1", "c2"],
-        }
+            "page": "78",
+            "chunk_ids": ["c1"],
+        },
+        {
+            "chapter": "Chapter 3",
+            "section": "Activities",
+            "page": "79",
+            "chunk_ids": ["c2"],
+        },
     ]
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", e["created_at"])
     assert e["created_at"] == e["updated_at"]
@@ -130,7 +136,7 @@ def test_save_stores_exactly_resolved_citation_and_timestamps(client, store):
 def test_save_trims_dedupes_and_groups_citations(client):
     e = post(client, question="  Q?  ", citation_ids=["c3", "c1", "c3", "c2"]).json()
     assert e["question"] == "Q?"
-    assert [c["chunk_ids"] for c in e["citation"]] == [["c3"], ["c1", "c2"]]
+    assert [c["chunk_ids"] for c in e["citation"]] == [["c3"], ["c1"], ["c2"]]
     assert e["citation"][0]["page"] == "iv"
 
 
@@ -240,7 +246,7 @@ def test_odd_ids_are_404_without_touching_the_store(store, bad):
         c.delete(f"/api/entries/{bad}", headers=IAP),
         c.patch(f"/api/entries/{bad}", headers=IAP, json={"answer": "x"}),
     ):
-        assert r.status_code in (404, 405) and r.status_code != 503
+        assert r.status_code in (404, 405)
 
 
 def test_edit_after_delete_race_is_404(client):
@@ -303,7 +309,7 @@ def test_list_has_a_limit(store):
 
 # failure handling
 @pytest.mark.parametrize("call", ["list", "create", "update", "delete"])
-def test_store_failure_is_503_envelope_without_leaking(call, capfd):
+def test_store_failure_is_500_envelope_without_leaking(call, capfd):
     store = FakeEntryStore()
     app = create_app(Settings(frozenset({OWNER})), entry_store=store)
     app.state.index = IndexState("loaded", "", RETRIEVER)
@@ -319,7 +325,7 @@ def test_store_failure_is_503_envelope_without_leaking(call, capfd):
         ),
         "delete": lambda: client.delete(f"/api/entries/{i}", headers=IAP),
     }[call]()
-    assert r.status_code == 503 and r.json()["error"] == "internal"
+    assert r.status_code == 500 and r.json()["error"] == "internal"
     assert "SECRET" not in r.text
     out = capfd.readouterr()
     assert "SECRET" not in out.out + out.err

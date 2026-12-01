@@ -36,6 +36,8 @@ def make_app(limit=200):
         entry_store=FakeEntryStore(),
     )
     app.state.index = IndexState("loaded", "", R)
+    # these tests exercise the guards with a stub; the real route is in tests/answer
+    app.router.routes = [r for r in app.router.routes if r.path != "/api/ask"]
 
     @app.post("/api/ask")
     def ask(body: AskRequest, _=Depends(enforce_ask_cap)):
