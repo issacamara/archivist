@@ -336,8 +336,7 @@ def test_models_match_contract():
     gen = make_app().openapi()["components"]["schemas"]
 
     def norm(prop):
-        if "anyOf" in prop:  # optional field: compare the non-null branch
-            prop = next(b for b in prop["anyOf"] if b.get("type") != "null")
+        assert "anyOf" not in prop, prop  # contract fields are non-nullable
         return {
             k: prop[k]
             for k in ("type", "enum", "minLength", "maxLength", "minItems")
@@ -373,3 +372,43 @@ def test_routes_present_in_contract_match_methods():
             path = "/api/entries/{id}"
         assert path in paths
         assert set(ops) <= set(paths[path]) | {"parameters"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"question": None},
+        {"answer": None},
+        {"question": None, "answer": None},
+        {"question": "q", "answer": None},
+        {"question": "", "answer": "a"},
+        {"question": " \n", "answer": None},
+    ],
+)
+def test_entry_update_rejects_null_empty_whitespace(client, body):
+    assert client.patch("/api/entries/1", headers=IAP, json=body).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "body", [{"question": "q"}, {"answer": "a"}, {"question": "q", "answer": "a"}]
+)
+def test_entry_update_accepts_either_or_both(client, body):
+    assert client.patch("/api/entries/1", headers=IAP, json=body).status_code == 200
+
+
+@pytest.mark.parametrize("extra", [{"form": None}, {"clarification": None}])
+def test_ask_rejects_null_optionals(client, extra):
+    assert (
+        client.post("/api/ask", headers=IAP, json=ask_body(**extra)).status_code == 400
+    )
+
+
+def test_ask_optionals_may_be_omitted(client):
+    body = {"mode": "scenario", "question": "q"}
+    assert client.post("/api/ask", headers=IAP, json=body).status_code == 200
+
+
+def test_models_direct_null_rejected():
+    with pytest.raises(ValueError):
+        EntryUpdate(question=None)
+    assert EntryUpdate(answer="a").question is None

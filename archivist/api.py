@@ -16,7 +16,14 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 IDENTITY_HEADER = "X-Goog-Authenticated-User-Email"
 ERROR_CODES = (
@@ -45,18 +52,30 @@ Reply = _text(1000)
 Answer = _text(20000)
 
 
+class _NoNull(BaseModel):
+    """Optional fields may be omitted but never null (non-nullable in contract)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _reject_null(cls, v):
+        if v is None:
+            raise ValueError("null is not allowed")
+        return v
+
+
 class Clarification(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: Annotated[str, Field(max_length=1000)]
     reply: Reply
 
 
-class AskRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class AskRequest(_NoNull):
     mode: Literal["study", "scenario"]
-    form: Literal["explanation", "example", "reference"] | None = None
+    form: Literal["explanation", "example", "reference"] = None  # type: ignore[assignment]
     question: Question
-    clarification: Clarification | None = None
+    clarification: Clarification = None  # type: ignore[assignment]
 
 
 class EntryCreate(BaseModel):
@@ -66,10 +85,9 @@ class EntryCreate(BaseModel):
     citation_ids: Annotated[list[str], Field(min_length=1)]
 
 
-class EntryUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    question: Question | None = None
-    answer: Answer | None = None
+class EntryUpdate(_NoNull):
+    question: Question = None  # type: ignore[assignment]
+    answer: Answer = None  # type: ignore[assignment]
 
     @model_validator(mode="after")
     def _one_field(self):
