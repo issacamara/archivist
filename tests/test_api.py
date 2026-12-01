@@ -26,6 +26,8 @@ def make_app(limit=200):
     app = create_app(
         Settings(allowed_principals=frozenset({OWNER, SA}), ask_daily_limit=limit)
     )
+    # these tests exercise the guards with a stub; the real route is in tests/answer
+    app.router.routes = [r for r in app.router.routes if r.path != "/api/ask"]
 
     @app.post("/api/ask")
     def ask(body: AskRequest, _=Depends(enforce_ask_cap)):
