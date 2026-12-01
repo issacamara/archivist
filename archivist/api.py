@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,8 +29,9 @@ from pydantic import (
     model_validator,
 )
 
+from archivist import answer
 from archivist.index import GcsStore, IndexState, Store, load_state
-from archivist.models import EMBEDDING_DIMS
+from archivist.models import EMBEDDING_DIMS, Busy, ModelClient, from_env
 
 IDENTITY_HEADER = "X-Goog-Authenticated-User-Email"
 ERROR_CODES = (
@@ -205,6 +206,7 @@ def create_app(
     embedding_model: str | None = None,
     embedding_dims: int = EMBEDDING_DIMS,
     build: str | None = None,
+    model_client: ModelClient | None = None,
 ) -> FastAPI:
     """`store` defaults to the CORPUS_BUCKET GCS bucket; the index loads once at
     startup (lifespan, off the event loop) and is never reloaded: a new index takes
@@ -236,6 +238,7 @@ def create_app(
     app.state.cap = DailyCap(settings.ask_daily_limit)
     # app.state.index.retriever.top_k(query_vector, k) serves the ask service.
     app.state.index = IndexState()
+    app.state.model_client = model_client  # None: built from env on the first ask
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(request: Request):
@@ -253,6 +256,35 @@ def create_app(
             "chunk_count": m.chunk_count,
             "embedding_model": m.embedding_model,
         }
+
+    @app.post("/api/ask")
+    def ask(body: AskRequest, request: Request, _: None = Depends(enforce_ask_cap)):
+        # sync route: the blocking model calls run in the threadpool, not the event loop
+        if body.mode == "study" and body.form is None:
+            raise ApiError(400, "validation", "Invalid request: form")
+        if body.mode != "scenario" and body.clarification is not None:
+            raise ApiError(400, "validation", "Invalid request: clarification")
+        retriever = request.app.state.index.retriever
+        if retriever is None:
+            return _envelope(503, "not_ready", "The book index is not ready yet.")
+        if request.app.state.model_client is None:
+            request.app.state.model_client = from_env()
+        c = body.clarification
+        try:
+            return answer.ask(
+                request.app.state.model_client,
+                retriever,
+                mode=body.mode,
+                form=body.form,
+                question=body.question,
+                clarification=(c.question, c.reply) if c else None,
+            )
+        except Busy as b:
+            r = _envelope(
+                503, "busy", "The assistant is busy. Try again in a few minutes."
+            )
+            r.headers["Retry-After"] = str(max(1, b.retry_after))
+            return r
 
     @app.middleware("http")
     async def guard_and_log(request: Request, call_next):
