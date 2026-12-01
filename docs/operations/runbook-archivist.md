@@ -16,9 +16,13 @@ export P=dev-archivist               # or prod-archivist
 export REGION=europe-west1
 export SERVICE=archivist             # Cloud Run service (infra/app local.service_name)
 export JOB=archivist-ingest          # Cloud Run job (infra/app local.job_name)
+export REPO_ROOT="$(git rev-parse --show-toplevel)"   # run this line inside your clone of the repository
+export GH_REPO=issacamara/archivist  # lets `gh` work from any directory (section 3 runs outside the clone)
 export BUCKET="$P-corpus"            # corpus bucket (infra/app google_storage_bucket.corpus)
 export REPO="$REGION-docker.pkg.dev/$P/archivist/archivist"   # image repository (deploy-dev.yml)
 ```
+
+Every `cd infra/...` below means `cd "$REPO_ROOT/infra/..."`; start from the repository root if you open a new shell.
 
 Run `gcloud auth login` and `gcloud auth application-default login` with the owner account. Needed tools: `gcloud`, `terraform` (>= 1.6), `gh`, `curl`, `jq`.
 
@@ -39,14 +43,14 @@ Agents never perform these (SAD, Prerequisites the owner performs).
    - Create an OAuth client of type **Web application** ("Auto generate credentials" is acceptable per the SAD). For a custom IAP client the authorized redirect URI is `https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect` (edit the client after creation, when the ID is known). **(live run #24)** Confirm this redirect step against the console at first use.
    - Note the client ID (`<id>.apps.googleusercontent.com`, public) and keep the client secret for step 3 of section 3.
 6. **A2 statement.** The owner's personal-use statement (BRD log row A2, BR-012, AC-015) must be on record before the real PDF is uploaded. It is in `docs/requirements/brd-archivist.md` row A2; section 5 repeats it as a gate.
-7. **The PDF and its edition.** Have the owner's PDF and the exact edition and printing text ready (BR-014), for example `DAMA-DMBOK2 2nd ed, 2017 printing`. Avoid commas in the text (section 5).
+7. **The PDF and its edition.** Have the owner's PDF and the exact edition and printing text ready (BR-014), for example `DAMA-DMBOK2 2nd ed 2017 printing`. Avoid commas in the text; if it needs one, use the escape in section 5.
 
 ## 2. Bootstrap, once per environment (`infra/bootstrap`)
 
 Source: `infra/bootstrap/main.tf`, `README.md` (Bootstrap infrastructure). The first apply keeps state locally, so use **one copy of the directory per environment**:
 
 ```sh
-cp -R infra/bootstrap "$HOME/archivist-bootstrap-$ENV"
+cp -R "$REPO_ROOT/infra/bootstrap" "$HOME/archivist-bootstrap-$ENV"
 cd "$HOME/archivist-bootstrap-$ENV"
 cp env/$ENV.tfvars.example env/$ENV.tfvars     # edit billing_account_id; keep this file out of Git
 terraform init
@@ -77,7 +81,7 @@ Repeat sections 2 to 4 for `prod` when you promote (section 9); the dev apply of
 
 ## 3. Repository variables
 
-Set the variables for the environment (Settings, Secrets and variables, Actions, Variables). None is a secret. Names come from `.github/workflows/deploy-dev.yml` and `terraform-plan.yml`. Run in the bootstrap copy directory of that environment:
+Set the variables for the environment (Settings, Secrets and variables, Actions, Variables). None is a secret. Names come from `.github/workflows/deploy-dev.yml` and `terraform-plan.yml`. Run in the bootstrap copy directory of that environment (`$HOME/archivist-bootstrap-$ENV`, not a git repository, which is why `GH_REPO` from section 0 must be set):
 
 ```sh
 gh variable set DEV_GCP_WIF_PROVIDER  --body "$(terraform output -raw workload_identity_provider)"
@@ -104,7 +108,7 @@ Source: `README.md` (App infrastructure, Owner steps), `infra/app/variables.tf`,
 
 1. **First apply with the placeholder image and `secrets_ready = false`** (the defaults). The workflow lives on `development`, so for the very first apply use your own credentials; later applies run in CI as the `deployer`.
    ```sh
-   cd infra/app
+   cd "$REPO_ROOT/infra/app"
    cp env/$ENV.tfvars.example env/$ENV.tfvars     # set owner_email; add prod_deployer_email for dev if used
    terraform init -backend-config=env/$ENV.backend.hcl
    terraform plan  -var-file=env/$ENV.tfvars
@@ -142,7 +146,7 @@ Source: `archivist/ingest.py` (`main`, `run`, `embed_with_resume`, `prune`), `in
    gcloud run jobs execute "$JOB" --region "$REGION" --project "$P" \
      --args="--edition=<edition and printing>" --wait
    ```
-   gcloud splits `--args` on commas, so the edition text must not contain a comma (see `gcloud topic escaping` otherwise). To choose among several PDFs add `--pdf`: `--args="--edition=<edition>,--pdf=<file>.pdf"`. The job exits 0 on success and 1 on any failure (`IngestError`, `ConfigError` or an unexpected error); `--wait` returns that status.
+   gcloud splits `--args` on commas, so the edition text must not contain a comma (see `gcloud topic escaping`). For a value that needs commas, change the delimiter: `--args="^@^--edition=<edition, with commas>@--pdf=<file>.pdf"`. To choose among several PDFs add `--pdf`: `--args="--edition=<edition>,--pdf=<file>.pdf"`. The job exits 0 on success and 1 on any failure (`IngestError`, `ConfigError` or an unexpected error); `--wait` returns that status.
 4. **Read the log** (counts and coverage only; the job never logs corpus text, prompts or keys):
    ```sh
    gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$JOB\"" \
@@ -156,12 +160,12 @@ Source: `archivist/ingest.py` (`main`, `run`, `embed_with_resume`, `prune`), `in
    gcloud storage ls "gs://$BUCKET/index/"
    ```
    The manifest records edition, `pdf_sha256`, `embedding_model`, `embedding_dims`, `chunk_count`, `pages`, coverage and `created_utc`. The pointer `index/current` is written only after `chunks.jsonl` and `manifest.json` are complete.
-6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. **(live run #24)** `/healthz` and the index loader land with issue #14.
-7. **Retention.** The job keeps the newest 3 index folders (`index/<sha256>-<utc>/`) and the current one, and deletes older ones after a successful run. The corpus bucket keeps noncurrent copies of overwritten objects (such as `source/<file>.pdf`, `index/current`) for 30 days and at most 3 newer-version copies (`infra/app` lifecycle rules). Partial embedding progress lives in `work/<key>/` and is deleted after success.
+6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. `/healthz` and the index loader are issue #14 (PR #37); see section 6.1.
+7. **Retention.** The job keeps the newest 3 index folders (`index/<sha256>-<utc>/`) and the current one, and deletes older ones after a successful run. After an ingest the bucket therefore holds the new version plus the 2 newest older ones, so there are 2 versions to roll back to (8.3). Separately, the bucket lifecycle rules (`infra/app`) delete a noncurrent copy of an overwritten object (such as `source/<file>.pdf` or `index/current`) after 30 days, or when 3 newer versions of it exist, so the live object plus 2 noncurrent copies remain. Partial embedding progress lives in `work/<key>/` and is deleted after success.
 
-**Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run.
+**Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run. The free Gemini daily quota resets at midnight Pacific time, which is 08:00 UTC (09:00 UTC in northern summer when daylight saving applies; the code assumes 08:00, `archivist/models.py`), and any retry-after the app reports is capped at 300 s (`RETRY_AFTER_CAP_S`), so a longer wait than that means waiting for the reset.
 
-**Re-ingest** (a new printing, a new edition text or a changed `embedding_model_id`): repeat steps 1 to 6 (upload the new PDF; remove or choose with `--pdf` so only one PDF is selected). The old index versions stay available for rollback within the last 3. A new source book (for example TOGAF) is a separate architecture change that repeats the trial (AC-018).
+**Re-ingest** (a new printing, a new edition text or a changed `embedding_model_id`): repeat steps 1 to 6 (upload the new PDF; remove or choose with `--pdf` so only one PDF is selected). The previous index versions stay available for rollback (the 2 older ones that remain, step 7). A new source book (for example TOGAF) is a separate architecture change that repeats the trial (AC-018).
 
 Common ingest failures (`archivist/ingest.py`): `expected exactly one PDF under source/`; `PDF has no printed page labels`; `PDF has no outline`; `embedding model differs from EMBEDDING_MODEL_ID; refusing` (the job env and the client disagree: do not proceed, re-check the `embedding_model_id` Terraform variable); `missing env: GEMINI_API_KEY` (job applied before `secrets_ready = true`).
 
@@ -181,7 +185,21 @@ gcloud iap web get-iam-policy --resource-type=cloud-run --service="$SERVICE" --r
 - **IAP accessors:** `roles/iap.httpsResourceAccessor` for the owner user and the `deployer` service account only.
 - **Owner allowed:** open `$URL` in a browser signed in as the owner; expect the Archivist page. `$URL/healthz` shows `status` and `index_version` once an index is loaded.
 - **Second Google account refused:** open `$URL` in a private window signed in as a different Google account; expect the IAP access-denied page, not the app. Record performer, time and revision.
-- **No drift:** `cd infra/app && terraform init -backend-config=env/$ENV.backend.hcl && terraform plan -detailed-exitcode -var-file=env/$ENV.tfvars` exits 0.
+- **No drift:** `cd "$REPO_ROOT/infra/app" && terraform init -backend-config=env/$ENV.backend.hcl && terraform plan -detailed-exitcode -var-file=env/$ENV.tfvars` exits 0.
+
+### 6.1 `/healthz` (issue #14, PR #37)
+
+Written against `archivist/api.py` and `archivist/index.py` on branch `issue/14` (head 2b9ff9b, not merged). Before #14 is in the deployed image there is no `/healthz`: the first-deploy smoke then gets 404 instead of the accepted 503 and fails, so **#14 must be deployed first** (it is part of the epic PR). The probe is exempt from the access check but is still behind IAP.
+
+- 200: `{"status":"ok","index_version","build","edition","chunk_count","embedding_model"}`.
+- 503: `{"status":"not_ready","reason":"<code>"}`, with these reasons and actions:
+  - `loading`: the index is still loading (only observable before the server listens; retry).
+  - `no_index`: no `index/current`; run the ingest (section 5), then roll a revision (8.4).
+  - `invalid_index`: `index/current` points to an incomplete or wrong-schema version; fix the pointer (8.3) or re-ingest, then roll a revision.
+  - `embedding_mismatch`: the index manifest model or dimensions differ from `EMBEDDING_MODEL_ID` and the code constant; point to a matching version (8.3) or re-ingest with the configured model, then roll a revision.
+  - `load_error`: storage or configuration error while loading; read the service log (`index_load_error <type>`), check the runtime service account's bucket read access, then roll a revision.
+
+The index is loaded once at startup, never reloaded. `POST /api/ask` (including `busy`) and `GET /api/entries`: see issues #15 and #16.
 
 ## 7. Routine deploy
 
@@ -217,11 +235,13 @@ The registry keeps the 10 most recent images (cleanup policy), so only recent di
 
 ### 8.3 Bad index (pointer rollback)
 
-Old index folders are kept (last 3). Pick an older complete version and point `index/current` at it:
+After an ingest only the new version and 2 older ones remain, so there are at most 2 versions to roll back to. Pick an older complete version and point `index/current` at it. **Its manifest `embedding_model` and `embedding_dims` must equal the configured values** (`embedding_model_id` and the code constant 768); otherwise the new revision reports `/healthz` 503 `embedding_mismatch` (6.1). Check first:
 
 ```sh
 gcloud storage ls "gs://$BUCKET/index/"
 OLD="<sha256>-<utc>"       # must contain chunks.jsonl and manifest.json
+: "${OLD:?set OLD to a real version name}"
+gcloud storage cat "gs://$BUCKET/index/$OLD/manifest.json" --project "$P" | jq '{embedding_model, embedding_dims, edition, chunk_count}'
 gcloud storage ls "gs://$BUCKET/index/$OLD/"
 printf %s "$OLD" | gcloud storage cp - "gs://$BUCKET/index/current" --project "$P"
 gcloud storage cat "gs://$BUCKET/index/current" --project "$P"
@@ -243,7 +263,7 @@ Traffic is pinned to a named revision by the deploy workflow, so the new revisio
 
 ## 9. Production promotion
 
-Per the SAD (CI and delivery, ADR-006); details of the workflow: see deploy-prod.yml (issue #22).
+Per the SAD (CI and delivery, ADR-006). Everything about the workflow itself (triggers, variables, steps, guards): see deploy-prod.yml (issue #22, PR #39, still in review); the steps below are the SAD description and may be refined by it.
 
 1. Prod prerequisites: sections 1 to 4 for `prod` (project, billing, bootstrap, OAuth client, secrets, first staged apply with the prod values). The dev apply must include `prod_deployer_email` so the prod deployer can read the dev Artifact Registry repository (`infra/app` `google_artifact_registry_repository_iam_member.prod_reader`).
 2. Open the promotion PR from `development` into `main`. It must be merged with a **merge commit**, so `HEAD^2` is the reviewed development commit; otherwise the workflow fails before deploying. The PR records the image digest. The owner's human production decision covers that exact PR head.
@@ -263,9 +283,9 @@ gcloud firestore export "gs://$BUCKET/exports/$STAMP" --project "$P"
 gcloud storage ls "gs://$BUCKET/exports/$STAMP/"
 ```
 
-If the export fails with a permission error on the bucket, the error names the principal; grant it `roles/storage.objectUser` on the corpus bucket by hand and record a Terraform follow-up. **(live run #24)** The export has not been run yet.
+If the export fails with a permission error on the bucket, the error names the principal; grant it a storage role on the corpus bucket by hand and record a Terraform follow-up. `roles/storage.objectUser` may not be enough, because the export may also need to read bucket metadata (for example `storage.buckets.get`, which `roles/storage.legacyBucketWriter` includes); adjust to what the error asks for. **(live run #24)** The export has not been run yet.
 
-Restore (the import writes documents from the export, overwriting those with the same IDs; it does not delete newer ones):
+**DANGER, restore.** The import writes the documents of the export back and **reverts every entry with the same ID to the exported content**, undoing later edits; it does not delete newer entries. Take a fresh export first (the commands above) so the current state stays recoverable, and only then:
 
 ```sh
 gcloud firestore import "gs://$BUCKET/exports/$STAMP/$STAMP.overall_export_metadata" --collection-ids=entries --project "$P"
@@ -288,8 +308,8 @@ A lost index is rebuilt by re-running ingest (section 5) from the PDF; a lost PD
 
 State: bucket `<project>-tfstate`, prefix `app` (`bootstrap` once migrated), versioned, noncurrent versions kept 30 days, GCS native locking.
 
-- **Stuck lock** (a failed run left a lock): confirm no apply is running (`gh run list --workflow deploy-dev.yml`), then from `infra/app` after `terraform init -backend-config=env/$ENV.backend.hcl` run `terraform force-unlock <lock-id>` (the ID is in the error message), as the owner.
-- **Corrupt or wrong state:** list and restore the previous version of the state object:
+- **Stuck lock** (a failed run left a lock): confirm no apply is running (`gh run list --workflow deploy-dev.yml`), then from `"$REPO_ROOT/infra/app"` after `terraform init -backend-config=env/$ENV.backend.hcl` run `terraform force-unlock <lock-id>` (the ID is in the error message), as the owner. **DANGER:** unlocking while an apply is still running can corrupt state; verify that no `deploy-dev`, `deploy-prod` or local apply is in progress first.
+- **Corrupt or wrong state:** **DANGER:** copying over the state object replaces the current state, and a later apply acts on it. Stop all applies (pause deploys), download the current object as a backup first (`gcloud storage cp "gs://$P-tfstate/app/default.tfstate" ./state-backup.tfstate`), then list and restore the previous version:
   ```sh
   gcloud storage ls -a "gs://$P-tfstate/app/" --project "$P"
   gcloud storage cp "gs://$P-tfstate/app/default.tfstate#<generation>" "gs://$P-tfstate/app/default.tfstate" --project "$P"
@@ -317,14 +337,14 @@ State: bucket `<project>-tfstate`, prefix `app` (`bootstrap` once migrated), ver
 
 ### 10.5 Budget alert response
 
-Alerts (50, 90, 100 percent actual, 100 percent forecast of 5 EUR a month per project) go to billing admins. Open Billing, Reports, filter by the project and group by SKU. Normal cost is near zero (scale to zero, max 1 instance, free Gemini quota). If it is not: check Cloud Run request count and logs for the service for loops or abuse (IAP should keep outsiders out), Artifact Registry and bucket sizes, and a Gemini key attached to a billed project. To stop spend quickly, disable the key (`gcloud secrets versions disable ...`, 10.4) and, if Cloud Run itself is the source, remove the IAP accessor with `gcloud iap web remove-iam-policy-binding` (same flags as 10.4) until the cause is fixed. To change the budget, change `budget_amount` or `budget_currency` in `infra/bootstrap` and re-apply as the owner. The cap on asks per day is the `ask_daily_limit` variable (default 200; set it through `DEV_TF_EXTRA_VARS`).
+Alerts (50, 90, 100 percent actual, 100 percent forecast of 5 EUR a month per project) go to billing admins. Open Billing, Reports, filter by the project and group by SKU. Normal cost is near zero (scale to zero, max 1 instance, free Gemini quota). If it is not: check Cloud Run request count and logs for the service for loops or abuse (IAP should keep outsiders out), Artifact Registry and bucket sizes, and a Gemini key attached to a billed project. To stop spend quickly, disable the key (`gcloud secrets versions disable ...`, 10.4) and, if Cloud Run itself is the source, remove the IAP accessor with `gcloud iap web remove-iam-policy-binding` (same flags as 10.4) until the cause is fixed. **Removing the IAP accessor locks the owner out** of the app and makes `terraform plan` show drift until it is restored with the add command of 10.4 (or a Terraform apply). To change the budget, change `budget_amount` or `budget_currency` in `infra/bootstrap` and re-apply as the owner. The cap on asks per day is the `ask_daily_limit` variable (default 200; set it through `DEV_TF_EXTRA_VARS`).
 
 ### 10.6 Gemini quota and `busy`
 
-Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
+Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Quota resets at 08:00 UTC (09:00 UTC in northern summer) and the reported retry-after is capped at 300 s (section 5). `/api/ask` and `GET /api/entries` behaviour beyond that: see issues #15 and #16. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
 
 1. **Paid Gemini API (no code, no re-ingest):** create a key in a billed project, add it as a new version of `gemini-api-key`, disable the old version, roll a revision (8.4). The 5 EUR budget then covers spend, and the data-use terms change; the owner decides.
-2. **Vertex AI** (`model_backend = "vertex"`): not implemented yet. `archivist/models.py` `from_env` accepts only `gemini_api`, and `infra/app` grants no `roles/aiplatform.user`. It needs a code and Terraform change, Vertex model IDs and a re-ingest (ADR-007); raise it as a new issue.
+2. **Vertex AI** (`model_backend = "vertex"`): not implemented yet; the gap is tracked in #40 (see the Vertex follow-up issue). `archivist/models.py` `from_env` accepts only `gemini_api`, and `infra/app` grants no `roles/aiplatform.user`. It needs a code and Terraform change, Vertex model IDs and a re-ingest (ADR-007); raise it as a new issue.
 
 ## 11. Emergency hotfix
 
@@ -358,7 +378,7 @@ Items that nothing in the repository can prove until a real run on dev:
 6. The `gcloud run jobs execute --args="--edition=..."` quoting with spaces, and the log line format of section 5.
 7. Firestore export permission on the corpus bucket and the import (10.1); the `gcloud iap web ... binding` flags (10.4).
 8. Free-tier embedding quota for a full book: how often ingest waits or needs a resume (section 5).
-9. `/healthz` returning the index version and the app reloading `index/current` on a new revision depend on issue #14.
+9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision depend on issue #14 (PR #37, not merged); the `/api/ask` and `/api/entries` behaviours on #15 and #16.
 10. Prod values of `deploy-prod.yml` (issue #22) and the first prod promotion, which belong to the later release.
 11. Accepted risks: EEA paid-only clause (T13) and the IAP OAuth client secret in Terraform state (T12).
 
@@ -381,4 +401,8 @@ Commit `bfb6ce9` (tip of `epic/5`) unless stated. The docs-only change adds this
 | Paid switch, Vertex not implemented | `docs/architecture/adr/ADR-007-free-gemini-api-primary-and-fallback.md`; `archivist/models.py` `from_env` |
 | Failure handling, recovery, A2 gate | `docs/architecture/sad-archivist.md` (Deployment and operations, Terraform for cloud, Test strategy row AC-015); BRD log row A2 |
 | Hotfix | `docs/operating-guide.md`, Defects and emergencies |
+| `/healthz` fields and reasons, index loaded once at startup (section 6.1) | `origin/issue/14` head 2b9ff9b: `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state`. Depends on PR #37; re-check after merge |
+| Production promotion detail | SAD only; `deploy-prod.yml` (issue #22, PR #39) not yet verified; re-check after merge |
+| Gemini quota reset 08:00 UTC and 300 s cap | `archivist/models.py` (`RETRY_AFTER_CAP_S`, reset at 08:00 UTC); on `epic/5` |
+| Vertex gap | `archivist/models.py` `from_env`; follow-up issue #40 |
 | Not verifiable offline | The `(live run #24)` items and section 13 |
