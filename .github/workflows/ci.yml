@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [development, 'epic/**', main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: npm --prefix web ci
+      - run: npm --prefix web run lint
+      - run: npm --prefix web run format:check
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run typecheck
+      - name: Contract drift check
+        run: |
+          npm --prefix web run gen:api
+          git diff --exit-code
+
+  test:
+    runs-on: ubuntu-latest
+    env:
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Start Firestore emulator
+        run: |
+          set -euo pipefail
+          docker run -d --name firestore -p 8080:8080 \
+            gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcloud emulators firestore start --host-port=0.0.0.0:8080
+          for _ in $(seq 1 60); do
+            curl -fs http://127.0.0.1:8080 >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs firestore
+          exit 1
+      - run: uv sync --frozen
+      - run: uv run pytest
+      - run: npm --prefix web ci
+      - run: npm --prefix web test -- --run
+      - name: End-to-end tests (once tests/e2e exists)
+        if: hashFiles('tests/e2e/**') != ''
+        run: |
+          uv run playwright install --with-deps chromium
+          uv run pytest tests/e2e
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - name: Bundle size report (initial JS gzip, limit 200 KB)
+        run: |
+          python3 - <<'PY'
+          import gzip, pathlib, re, sys
+          dist = pathlib.Path("web/dist")
+          html = (dist / "index.html").read_text()
+          srcs = re.findall(r'<(?:script|link)[^>]*(?:src|href)="([^"]+\.js)"', html)
+          total = 0
+          for s in sorted(set(srcs)):
+              n = len(gzip.compress((dist / s.lstrip("/")).read_bytes()))
+              print(f"{s}: {n} bytes gzip")
+              total += n
+          print(f"initial JS total: {total} bytes gzip (limit 200000)")
+          sys.exit(1 if total > 200000 or not srcs else 0)
+          PY
+      - name: Docker build
+        if: hashFiles('Dockerfile') != ''
+        run: docker build -t archivist:ci .
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --frozen
+      - run: uv run pip-audit
+      - run: npm --prefix web ci
+      - run: npm --prefix web audit --audit-level=high
+      - name: Trivy config scan
+        if: hashFiles('infra/**') != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Docker build for image scan
+        if: hashFiles('Dockerfile') != ''
+        run: docker build -t archivist:ci .
+      - name: Trivy image scan
+        if: hashFiles('Dockerfile') != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: archivist:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+      - name: fmt, validate and tflint
+        if: hashFiles('infra/**') != ''
+        run: |
+          set -euo pipefail
+          terraform fmt -check -recursive infra
+          for dir in infra/*/; do
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            tflint --chdir "$dir"
+          done
