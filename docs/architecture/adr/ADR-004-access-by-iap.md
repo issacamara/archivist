@@ -4,7 +4,9 @@
 
 - ID: ADR-004-access-by-iap
 - Owner: sf-architect-agent (author); decision: repository owner at the architecture gate
-- Status: Accepted by the owner in chat on 2026-12-01 (relayed to the architect; recorded in PR #4). The architecture gate decision on the PR head still applies
+- Status: Accepted
+- Decided by owner in chat, 2026-12-01 (relayed to the architect): Google sign-in through IAP, owner account only
+- Architecture gate: the human decision on the PR head, recorded on the architecture PR, applies to the whole set
 - Related: [SAD](../sad-archivist.md), BRD PR #2, UX PR #3, architecture PR #4, BR-008, BR-015, RK-A, UX-001
 
 ## Context
@@ -12,6 +14,10 @@
 Approved inputs: BRD head `2279e1a76d9865d63e6d0b399831ed41c72191be`, UX head `23941092783f85e1b4f32ed6db7dcdf6f9842b73`, target gcp with Terraform.
 
 The BRD recorded a private link with no sign-in (BR-015) and flagged the conflict with single-user use (BR-008, RK-A) for this gate. At this gate the owner chose Google sign-in through Identity-Aware Proxy, restricted to their own Google account. The app has no sign-in or account screens (UX-001).
+
+## Supersession of the BRD text
+
+The owner's decision here supersedes the BRD wording "private link, no sign-in" in BR-015, AC-019, A16 and RK-A, and satisfies AC-019 (which requires the owner decision at Architecture) by making the decision. The merged, approved BRD is not edited; this ADR and the SAD are the record. The merge decision can cite this section.
 
 ## Decision
 

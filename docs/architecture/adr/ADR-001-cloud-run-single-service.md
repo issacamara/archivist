@@ -4,7 +4,9 @@
 
 - ID: ADR-001-cloud-run-single-service
 - Owner: sf-architect-agent (author); decision: repository owner at the architecture gate
-- Status: Accepted by the owner in chat on 2026-12-01 (relayed to the architect; recorded in PR #4). The architecture gate decision on the PR head still applies (FastAPI backend and React frontend owner-confirmed; the rest proposed)
+- Status: Accepted
+- Decided by owner in chat, 2026-12-01 (relayed to the architect): FastAPI (Python 3.12) backend and React frontend; remaining choices proposed by the architect and accepted with the architecture gate
+- Architecture gate: the human decision on the PR head, recorded on the architecture PR, applies to the whole set
 - Related: [SAD](../sad-archivist.md), BRD PR #2, UX PR #3, architecture PR #4, BR-008, BR-011, BR-016, UX-001 to UX-020
 
 ## Context

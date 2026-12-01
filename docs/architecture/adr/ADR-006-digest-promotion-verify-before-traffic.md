@@ -4,7 +4,9 @@
 
 - ID: ADR-006-digest-promotion-verify-before-traffic
 - Owner: sf-architect-agent (author); decision: repository owner at the architecture gate
-- Status: Proposed (approval is recorded on the architecture PR, not in this file)
+- Status: Accepted
+- Decided by owner in chat, 2026-12-01 (relayed to the architect): none specific; proposed by the architect and accepted with the architecture gate
+- Architecture gate: the human decision on the PR head, recorded on the architecture PR, applies to the whole set
 - Related: [SAD](../sad-archivist.md), BRD PR #2, UX PR #3, architecture PR #4, operating guide (Development and production)
 
 ## Context

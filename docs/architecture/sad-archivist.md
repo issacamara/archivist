@@ -28,7 +28,7 @@
 
 One owner asks study questions and practical scenarios about their own DAMA-DMBOK2 2nd ed. PDF and gets answers grounded only in that book with chapter, section heading and printed page (BR-001 to BR-007, BR-013). Selected answers are saved, edited and deleted (BR-006). Light use: a few sessions a week, under 200 saved entries after a year, best effort availability (BR-008, BR-016). No sharing, export, phone or offline (BR-008, UX-001). Access is a Google sign-in through IAP limited to the owner's account (owner answer, closes RK-A; see BR-015 below). The acceptance gate is the owner-run trial (BR-010), held outside the app.
 
-BR-015 note: the BRD recorded "private link, no sign-in" with the instruction to revisit at Architecture. The owner has now chosen Google sign-in. The app itself still has no sign-in, account or user-switching screen (UX-001); the Google sign-in page is shown by IAP before the app loads. AC-019 is satisfied by recording this decision and the closed RK-A exposure.
+BR-015 note (supersession, citable in the merge decision): **The owner's IAP decision (ADR-004, 2026-12-01) supersedes the BRD text "private link, no sign-in" in BR-015, AC-019, A16 and RK-A, and satisfies AC-019 by making the decision (AC-019 asks for the owner decision at Architecture).** The approved BRD file is not edited; this SAD and ADR-004 are the record. The BRD recorded "private link, no sign-in" with the instruction to revisit at Architecture. The owner has now chosen Google sign-in. The app itself still has no sign-in, account or user-switching screen (UX-001); the Google sign-in page is shown by IAP before the app loads. AC-019 is satisfied by recording this decision and the closed RK-A exposure.
 
 Out of scope for this design: multi-source corpora (TOGAF is a later change that repeats the trial, BR-010/AC-018), an in-app trial sheet (UX-019), conversation history, uptime targets (AC-020), multi-user identity, server-side rendering.
 
@@ -152,6 +152,10 @@ Assets: saved entries (confidentiality, integrity), book text (licensed content)
 | Logs | JSON to stdout, metadata only |
 | Admin processes | Ingest is a Cloud Run job from the same image |
 
+## Document layout note
+
+ADRs live in `docs/architecture/adr/` (`ADR-001-short-title.md` naming, as the operating guide requires). The README's layout hint names `docs/architecture/decisions`; the operating guide and templates do not require that folder, so the hint is treated as a suggestion and `adr/` is kept. Contracts are in `docs/architecture/contracts/`; diagrams sit beside the SAD in `docs/architecture/` (not a `diagrams/` subfolder) so each `.puml` and its Archify outputs share one directory as the operating guide requires. Reconciling the README hint is a follow-up for the factory owner, not changed here.
+
 ## Architecture models
 
 - Component: [component-archivist.puml](component-archivist.puml) (ADR-001, ADR-002, ADR-003, ADR-004, ADR-007)
@@ -205,6 +209,9 @@ Highest risks: wrong or invented citations, answers that go beyond the book, fre
 | Deployment | Candidate smoke through IAP with the deployer SA identity: `/` returns the React shell, `/healthz` 200 with index version, `GET /api/entries` 200, one fixed generic `POST /api/ask` returns a valid status (or `busy`, recorded as a warning, not a failure, since free quota is outside the release) | Smoke | Candidate revision tag URL in each env | Workflow log |
 | AC-001, AC-012, AC-013, AC-002, AC-005, AC-006, AC-009 | Owner trial: 10 questions, 5 scenarios, rubric; the model per answer is recorded | Manual | Production (or dev, owner's choice) with the real book index; image digest recorded | Owner scoring sheet (outside the app) |
 | AC-014 | Spend reported after trial | Manual | Billing report | Owner record |
+| AC-011, BR-009 | Review of every trial input and example question: only generic names and fictional values | Manual | Owner trial inputs (outside the app); fixture PDF and test data in CI reviewed in code review | Owner review record in the trial sheet; PR review of fixtures |
+| AC-015, BR-012 | The owner's A2 personal-use statement is on record (BRD A2 and the decision comment) before the real PDF is uploaded or ingested; the ingest runbook step reads "confirm A2 recorded" | Manual (process gate) | Before the first ingest in dev | Owner confirmation recorded in the release or ingest record |
+| AC-019 | The IAP decision (ADR-004) is recorded and supersedes the BRD's link-only text | Review | Architecture PR | ADR-004 and this SAD; the architecture decision comment |
 
 Commands (implementation provides them; missing checks keep work incomplete):
 - Lint: `uv run ruff check . && uv run ruff format --check .` (includes bandit rules); `npm --prefix web run lint` (ESLint) and `npm --prefix web run format:check` (Prettier).
@@ -258,6 +265,13 @@ Failure handling and rollback:
 - Infrastructure failure: see Terraform recovery.
 
 Observation: Cloud Run metrics (request count, 5xx, latency, instance count), logs with the model per ask, and the budget alert in each project; no uptime check or SLA (BR-016, AC-020).
+
+First-deploy bootstrap order (the Cloud Run service needs an image, and Artifact Registry is empty on a new project):
+1. Owner bootstrap (`infra/bootstrap`), consent screen and OAuth client, secrets versions (see Terraform prerequisites).
+2. First `terraform apply` of `infra/app` with a placeholder image (`us-docker.pkg.dev/cloudrun/container/hello`, set as the initial `image` variable); this creates Artifact Registry, the service (IAP, IAM), the job, Firestore and buckets, and is the only apply that sets an image (later applies ignore image changes).
+3. The workflow builds and pushes the image to Artifact Registry.
+4. `gcloud run deploy --image <digest> --no-traffic --tag cand-<sha>`, IAP smoke test, then traffic shift. The ingest job image is updated to the same digest, then the owner uploads the PDF and runs the first ingest; `/healthz` returns 503 until an index exists, so the first revision is shifted after ingest or accepted with a documented 503 smoke exception for the first deploy only.
+In production the digest is copied from the dev registry first (ADR-006), so step 3 is a copy.
 
 Re-ingest (new PDF printing or embedding model): owner uploads, runs `gcloud run jobs execute archivist-ingest --region europe-west1 --args=--edition="<edition and printing>" --wait`, checks the job log (chunk count, outline coverage, page-label coverage, embedding model), then rolls a revision. A new source (TOGAF) is a separate architecture change and repeats the trial (AC-018).
 

@@ -122,6 +122,9 @@ components:
     Unauthorized:
       description: Identity header missing or principal not allowed (normally stopped by IAP first)
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Forbidden:
+      description: Authenticated principal is not in the app's allowed principals (error=forbidden; ADR-004)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotFound:
       description: Entry not found
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
@@ -130,6 +133,7 @@ security:
 paths:
   /healthz:
     get:
+      security: []
       summary: Readiness (Cloud Run probes call it inside the container, not through IAP)
       responses:
         '200':
@@ -157,6 +161,7 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/AskResult'}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '429':
           description: Daily ask limit reached
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
@@ -182,6 +187,7 @@ paths:
                 type: array
                 items: {$ref: '#/components/schemas/Entry'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
     post:
       summary: Save a selected answer
       requestBody:
@@ -193,6 +199,7 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Entry'}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/entries/{id}:
     parameters:
       - name: id
@@ -210,10 +217,12 @@ paths:
           content: {application/json: {schema: {$ref: '#/components/schemas/Entry'}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
     delete:
       summary: Permanently delete an entry (no undo)
       responses:
         '204': {description: Deleted}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
