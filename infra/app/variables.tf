@@ -76,8 +76,8 @@ variable "ask_daily_limit" {
   default     = 200
 
   validation {
-    condition     = var.ask_daily_limit >= 1
-    error_message = "ask_daily_limit must be at least 1."
+    condition     = var.ask_daily_limit >= 1 && floor(var.ask_daily_limit) == var.ask_daily_limit
+    error_message = "ask_daily_limit must be an integer of at least 1."
   }
 }
 
@@ -85,4 +85,15 @@ variable "prod_deployer_email" {
   description = "Prod deployer SA email (deployer@<prod project>.iam.gserviceaccount.com); granted reader on the dev repo. Used only when environment is dev."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.prod_deployer_email == "" || can(regex("^deployer@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.prod_deployer_email))
+    error_message = "prod_deployer_email must be empty or deployer@<project>.iam.gserviceaccount.com."
+  }
+}
+
+variable "secrets_ready" {
+  description = "Set true on the second apply, after the owner added a version to gemini-api-key and iap-oauth-client-secret. False keeps secret references and IAP settings out so the first apply succeeds."
+  type        = bool
+  default     = false
 }

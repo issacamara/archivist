@@ -43,7 +43,7 @@ resource "google_project_service" "apis" {
   disable_on_destroy = false
 }
 
-# IAP service agent: created on demand, needed before it can be bound as invoker.
+# IAP service agent (google_project_service_identity is beta-only): created on demand, needed before it can be bound as invoker.
 resource "google_project_service_identity" "iap" {
   provider = google-beta
   project  = var.project_id
@@ -239,7 +239,6 @@ resource "google_secret_manager_secret_iam_member" "ingest_gemini" {
 }
 
 resource "google_cloud_run_v2_service" "app" {
-  provider            = google-beta
   project             = var.project_id
   name                = local.service_name
   location            = var.region
@@ -279,32 +278,29 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
 
-      env {
-        name = "GEMINI_API_KEY"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.gemini_api_key.secret_id
-            version = "latest"
+      # Secret versions do not exist until the owner adds them after the first apply (secrets_ready).
+      dynamic "env" {
+        for_each = var.secrets_ready ? [1] : []
+        content {
+          name = "GEMINI_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.gemini_api_key.secret_id
+              version = "latest"
+            }
           }
         }
       }
 
+      # TCP, not /healthz: /healthz returns 503 until an index exists (SAD first-deploy exception),
+      # so an HTTP probe would fail the first revisions. No liveness probe for the same reason.
       startup_probe {
-        http_get {
-          path = "/healthz"
+        tcp_socket {
+          port = 8080
         }
-        period_seconds    = 10
-        timeout_seconds   = 5
-        failure_threshold = 30
-      }
-
-      liveness_probe {
-        http_get {
-          path = "/healthz"
-        }
-        period_seconds    = 30
-        timeout_seconds   = 5
-        failure_threshold = 3
+        period_seconds    = 5
+        timeout_seconds   = 3
+        failure_threshold = 24
       }
     }
   }
@@ -356,17 +352,17 @@ resource "google_iap_web_cloud_run_service_iam_member" "deployer" {
   member                 = "serviceAccount:${local.deployer_email}"
 }
 
-# Needs the owner-created OAuth client (SAD prerequisites). Provider 7.30+ has no write-only argument
+# Needs the owner-created OAuth client and its secret version (secrets_ready, iap_oauth_client_id). Provider 7.30+ has no write-only argument
 # for client_secret (finding recorded in the PR, T12), so the value read here is stored in state.
 data "google_secret_manager_secret_version" "iap_oauth_client_secret" {
-  count = var.iap_oauth_client_id == "" ? 0 : 1
+  count = var.secrets_ready && var.iap_oauth_client_id != "" ? 1 : 0
 
   project = var.project_id
   secret  = google_secret_manager_secret.iap_oauth_client_secret.secret_id
 }
 
 resource "google_iap_settings" "app" {
-  count = var.iap_oauth_client_id == "" ? 0 : 1
+  count = var.secrets_ready && var.iap_oauth_client_id != "" ? 1 : 0
 
   name = "projects/${data.google_project.this.number}/iap_web/cloud_run-${var.region}/services/${google_cloud_run_v2_service.app.name}"
 
@@ -409,12 +405,16 @@ resource "google_cloud_run_v2_job" "ingest" {
           }
         }
 
-        env {
-          name = "GEMINI_API_KEY"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.gemini_api_key.secret_id
-              version = "latest"
+        # Secret versions do not exist until the owner adds them after the first apply (secrets_ready).
+        dynamic "env" {
+          for_each = var.secrets_ready ? [1] : []
+          content {
+            name = "GEMINI_API_KEY"
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.gemini_api_key.secret_id
+                version = "latest"
+              }
             }
           }
         }

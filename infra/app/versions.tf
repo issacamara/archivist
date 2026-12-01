@@ -6,7 +6,7 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 7.30"
     }
-    # iap_enabled on Cloud Run and service identities exist only in the beta provider.
+    # google_project_service_identity (IAP service agent) exists only in the beta provider.
     google-beta = {
       source  = "hashicorp/google-beta"
       version = "~> 7.30"
