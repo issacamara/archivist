@@ -349,6 +349,10 @@ Both generation models and the embedding model are on the free tier. When the pr
 1. **Paid Gemini API (no code, no re-ingest):** create a key in a billed project, add it as a new version of `gemini-api-key`, disable the old version, roll a revision (8.4). The 5 EUR budget then covers spend, and the data-use terms change; the owner decides.
 2. **Vertex AI** (`model_backend = "vertex"`): not implemented yet; the gap is tracked in #40 (see the Vertex follow-up issue). `archivist/models.py` `from_env` accepts only `gemini_api`, and `infra/app` grants no `roles/aiplatform.user`. It needs a code and Terraform change, Vertex model IDs and a re-ingest (ADR-007); raise it as a new issue.
 
+### 10.7 Tuning retrieval (`ASK_MIN_SCORE`, `ASK_TOP_K`)
+
+`POST /api/ask` keeps retrieved passages scoring at least `ASK_MIN_SCORE` (cosine, 0 to 1, default 0.30) and reads at most `ASK_TOP_K` (1 to 20, default 8). With nothing above the floor the answer is `no_passage` and no model is called. Invalid values stop the app at startup (the revision fails its probe; the log names the variable). The startup log line `ask_tuning` shows the values in force, and each ask logs `best` (top score) and `above` (passages over the floor), never text. During the trial: many `no_passage` with a `best` just under the floor means lower it; answers citing unrelated passages mean raise it. The values are not Terraform variables yet (follow-up on #24); to change them set the environment variables on the service and roll a revision (8.4).
+
 ## 11. Emergency hotfix
 
 Follow `docs/operating-guide.md`, section "Defects and emergencies": branch from `main` in a dedicated worktree, smallest fix plus regression test, PR into `main`, required checks and QA, exact-head human production decision, deploy and verify with the documented rollback (section 8), then a linked follow-up PR into `development` with its own merge decision and checks.

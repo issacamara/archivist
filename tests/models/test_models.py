@@ -291,8 +291,13 @@ def resp(text="{}", finish="STOP", block=None):
     [resp(finish="SAFETY"), resp(finish="PROHIBITED_CONTENT"), resp(block="SAFETY")],
 )
 def test_transport_safety_block_is_rejected(r):
-    with pytest.raises(Rejected):
+    with pytest.raises(Rejected) as e:
         models.GenaiTransport(FakeGenai(r)).generate("m", "q", Out, 20)
+    assert e.value.reason == "safety"
+
+
+def test_http_400_is_bad_request_not_safety():
+    assert models.Rejected("http 400").reason == "bad_request"
 
 
 def test_transport_returns_text_and_empty_is_malformed_through_client():
