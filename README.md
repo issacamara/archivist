@@ -34,6 +34,8 @@ terraform output
 
 `env/*.tfvars` is for local use only; keep real values out of Git. Use one working directory (or `-state=<file>`) per environment because the first apply keeps state locally. To move that state into the new bucket afterwards, add `terraform { backend "gcs" { bucket = "<project>-tfstate" prefix = "bootstrap" } }` in a local override file and run `terraform init -migrate-state`.
 
+The `planner` gets `roles/viewer` plus the project custom role `archivistPlannerExtra` with exactly `storage.buckets.get`, `storage.buckets.getIamPolicy` and `iap.web.getIamPolicy`, which `terraform plan` needs to refresh the corpus bucket, its IAM members and the IAP web Cloud Run IAM members in `infra/app` and which `roles/viewer` lacks. It has no secret, object-write or editor access. **Owners who applied bootstrap before this role existed must re-apply `infra/bootstrap` for each environment** (`terraform apply -var-file=env/<env>.tfvars`); until then the plan job fails at refresh with permission errors.
+
 Outputs for `infra/app` and the workflows: `workload_identity_provider`, `deployer_service_account_email`, `planner_service_account_email`, `state_bucket`. The deployer is not granted `roles/iam.serviceAccountUser` project-wide; `infra/app` grants it on the service accounts it creates.
 
 Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/bootstrap init -backend=false && terraform -chdir=infra/bootstrap validate`, `tflint --chdir infra/bootstrap`, `trivy config infra/bootstrap`.
@@ -51,3 +53,21 @@ Owner steps, in order:
 Other settings: `owner_email` (required); for dev set `prod_deployer_email` (`deployer@<prod project>.iam.gserviceaccount.com`) so the prod deployer can read the dev repository. If a first apply fails midway, fix the cause and re-run it; Terraform resumes from state.
 
 Notes: the startup probe is TCP, with no HTTP liveness probe, because `/healthz` returns 503 until an index exists (SAD first-deploy exception); readiness of the index is checked by the deploy smoke test. The deployer gets `roles/iam.serviceAccountUser` only on the runtime and ingest accounts. The provider has no write-only argument for the IAP OAuth client secret, so that secret is stored in state (T12, private state bucket). `google-beta` is pinned alongside `google` (both `~> 7.30`) only for `google_project_service_identity`, which is beta-only. Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/app init -backend=false && terraform -chdir=infra/app validate`, `tflint --chdir infra/app`, `trivy config infra/app`.
+
+## Terraform plan on pull requests (`.github/workflows/terraform-plan.yml`)
+
+A pull request into `development` or `epic/**` that touches `infra/**` gets `plan-dev`; a PR into `main` gets `plan-prod`. The job signs in through Workload Identity Federation as the read-only `planner` service account (`id-token: write` on the plan job only), runs `terraform plan -lock=false -input=false` for `infra/app`, and a separate `plan-comment` job (the only one with `pull-requests: write`) posts or updates one sticky comment (a failure before the plan, such as auth or init, also updates it with a FAILED notice) with add/change/destroy/replace counts, destroy and replace addresses highlighted, and a redacted plan truncated to 40000 characters. A failed plan fails the check. Fork PRs and untrusted triggers never get OIDC or variables: they print a notice only (`pull_request_target` is not used).
+
+After applying `infra/bootstrap` for an environment, the owner sets these repository variables (Settings, Secrets and variables, Actions, Variables), with `DEV` or `PROD` as prefix. None is a secret.
+
+| Variable | Value |
+| --- | --- |
+| `<ENV>_GCP_WIF_PROVIDER` | bootstrap output `workload_identity_provider` |
+| `<ENV>_GCP_PLANNER_SA` | bootstrap output `planner_service_account_email` |
+| `<ENV>_GCP_PROJECT_ID` | the project id, for example `dev-archivist` |
+| `<ENV>_OWNER_EMAIL` | the `owner_email` used for the apply |
+| `<ENV>_TF_EXTRA_VARS` (optional) | JSON object of other non-secret `infra/app` variables you set in the real tfvars (for example `{"prod_deployer_email":"deployer@prod-archivist.iam.gserviceaccount.com"}`), so the plan matches the applied state |
+
+If a required variable is missing the job ends with a `SKIPPED` warning annotation and the sticky comment says so; no plan is claimed. The planner has no Secret Manager access, so speculative plans never read Secret Manager data: `secrets_ready` is forced to `false` and `iap_oauth_client_id` to empty (these keys in `TF_EXTRA_VARS` are overridden). Once `secrets_ready` is true in the applied state, the plan therefore shows two standing changes (`GEMINI_API_KEY` removed from both the Cloud Run service and the ingest job), and `google_iap_settings.app` is listed as secrets-gated rather than counted as a destroy; the apply plan in the deploy workflow keeps all three. The IAP OAuth client secret remains in state (T12, accepted). `infra/bootstrap` is applied by the owner and is not planned in CI. The plan logic lives in `.github/scripts/terraform-plan.sh` and is tested offline with a fake terraform in `tests/test_terraform_plan_script.py`; the comment body redacts secrets and emails and neutralises code fences and `@` mentions.
+
+Accepted risk (F5, T12): the planner has `roles/storage.objectViewer` on the state bucket and the state holds the IAP OAuth client secret, so code in a same-repository PR that reaches the OIDC plan job can read it. This is acceptable for a single-owner private repository. Mitigations: fork PRs get no OIDC or variables, the WIF provider accepts only this repository, the plan job runs only for PRs into `development`, `epic/**` and `main`, and the owner reviews every PR, including changes to workflows and scripts, before merge.
