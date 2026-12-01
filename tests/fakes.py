@@ -27,7 +27,8 @@ class FakeTransport:
     def generate(self, model, prompt, schema, timeout):
         return self._next("generate", model, timeout)
 
-    def embed(self, model, texts, timeout):
+    def embed(self, model, texts, timeout, dims=None, task="document"):
+        self.embed_args = getattr(self, "embed_args", []) + [(dims, task)]
         out = self._next("embed", model, timeout)
         return out if out != '{"text": "ok"}' else [[0.1, 0.2] for _ in texts]
 
@@ -52,3 +53,24 @@ def make_client(script=None, clock=None):
         transport, PRIMARY, FALLBACK, EMBED, now=clock or FakeClock(), rand=lambda: 1.0
     )
     return client, transport
+
+
+class FakeStore:
+    """In-memory object store implementing archivist.index.Store."""
+
+    def __init__(self, objects=None):
+        self.objects = dict(objects or {})
+        self.puts = []  # names in write order
+
+    def get(self, name):
+        return self.objects.get(name)
+
+    def put(self, name, data):
+        self.objects[name] = data
+        self.puts.append(name)
+
+    def list(self, prefix):
+        return sorted(n for n in self.objects if n.startswith(prefix))
+
+    def delete(self, name):
+        del self.objects[name]

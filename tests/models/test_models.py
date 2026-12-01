@@ -234,6 +234,7 @@ class FakeGenai:
         )
 
     def _call(self, **kw):
+        self.last = kw
         if self.exc:
             raise self.exc
         return self.result
@@ -372,3 +373,25 @@ def test_concurrent_failures_do_not_lose_counts():
     for t in threads:
         t.join()
     assert client._failures["primary"] == 64
+
+
+def test_embed_passes_dims_and_task_and_normalises():
+    client, tr = make_client({EMBED: [[[3.0, 4.0]]]})
+    assert client.embed(["a"]) == [[0.6, 0.8]]
+    client.embed(["q"], task="query", dims=128)
+    assert tr.embed_args == [(768, "document"), (128, "query")]
+
+
+@pytest.mark.parametrize("bad", [[0.0, 0.0], [float("nan"), 1.0], [float("inf"), 1.0]])
+def test_embed_rejects_unnormalisable_vectors(bad):
+    client, _ = make_client({EMBED: [[bad]]})
+    with pytest.raises(models.Busy):
+        client.embed(["a"])
+
+
+def test_genai_transport_sends_dims_and_task_type():
+    r = SimpleNamespace(embeddings=[SimpleNamespace(values=[1.0])])
+    fake = FakeGenai(r)
+    models.GenaiTransport(fake).embed("m", ["a"], 30, 768, "query")
+    cfg = fake.last["config"]
+    assert cfg.output_dimensionality == 768 and cfg.task_type == "RETRIEVAL_QUERY"

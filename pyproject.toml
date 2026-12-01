@@ -5,7 +5,9 @@ description = "Grounded DAMA-DMBOK2 study assistant"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
+    "google-cloud-storage>=3.17.2",
     "google-genai>=3.6.1",
+    "pypdf>=7.2.0",
     "uvicorn",
 ]
 
