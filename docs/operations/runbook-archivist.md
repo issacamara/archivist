@@ -254,9 +254,9 @@ Then roll a revision (8.4) so the service reloads the pointer. The pointer file 
 The SAD names `gcloud run services update archivist --update-env-vars INDEX_REFRESH=<utc>`. That adds an environment variable that `infra/app` does not manage, so the next drift check (`plan -detailed-exitcode`) would report a change. `infra/app` ignores changes to template labels, so use a label instead (label values: lowercase letters, digits, hyphens, underscores):
 
 ```sh
-gcloud run services update "$SERVICE" --region "$REGION" --project "$P" --update-labels=index-refresh=<utc-digits>
+gcloud run services update "$SERVICE" --region "$REGION" --project "$P" --update-labels="index-refresh=<utc-digits>"
 gcloud run services describe "$SERVICE" --region "$REGION" --project "$P" --format='value(status.latestCreatedRevisionName)'
-gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --to-revisions=<that-revision>=100
+gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --to-revisions="<that-revision>=100"
 ```
 
 Traffic is pinned to a named revision by the deploy workflow, so the new revision receives none until the last command. **(live run #24)** Confirm that the label-created revision appears, takes traffic, and leaves `terraform plan -detailed-exitcode` at exit 0. If the plan reports a service-level `labels` change, remove the label with `--remove-labels=index-refresh` and use the SAD command instead. This deviates from the SAD wording on purpose; if #24 shows a problem, fall back to the SAD command and re-apply Terraform afterwards to remove the variable.
