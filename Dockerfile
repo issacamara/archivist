@@ -19,7 +19,10 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 # Stage 3: runtime.
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+# The pinned base lags Debian security fixes (trivy: libzstd1 CVE-2026-124851); upgrade in place.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
