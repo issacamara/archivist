@@ -1,0 +1,384 @@
+# Runbook: Archivist operations
+
+- Artifact ID: RUNBOOK-archivist (version recorded by PR head SHA; this file carries no approval status)
+- Issue: #23 (epic #5). Requirements: BR-012, BR-014, AC-015.
+- Design sources: [SAD](../architecture/sad-archivist.md) (Deployment and operations, Terraform for cloud, Data lifecycle), [ADR-004](../architecture/adr/ADR-004-access-by-iap.md), [ADR-005](../architecture/adr/ADR-005-terraform-projects-state-and-identity.md), [ADR-006](../architecture/adr/ADR-006-digest-promotion-verify-before-traffic.md), [ADR-007](../architecture/adr/ADR-007-free-gemini-api-primary-and-fallback.md), [operating guide](../operating-guide.md).
+
+This runbook contains no secrets, e-mail addresses or account IDs. Write real values only into your shell and into the git-ignored `env/*.tfvars` files. A step marked **(live run #24)** has not been exercised against real GCP yet; issue #24 verifies it on dev. Prod details that belong to `deploy-prod.yml` (issue #22) are marked "see deploy-prod.yml (issue #22)".
+
+## 0. Conventions
+
+Pick the environment once per shell session. `dev` uses project `dev-archivist`, `prod` uses `prod-archivist` (the Terraform defaults in `env/*.tfvars.example`; use your real IDs if those were taken).
+
+```sh
+export ENV=dev                       # or prod
+export P=dev-archivist               # or prod-archivist
+export REGION=europe-west1
+export SERVICE=archivist             # Cloud Run service (infra/app local.service_name)
+export JOB=archivist-ingest          # Cloud Run job (infra/app local.job_name)
+export BUCKET="$P-corpus"            # corpus bucket (infra/app google_storage_bucket.corpus)
+export REPO="$REGION-docker.pkg.dev/$P/archivist/archivist"   # image repository (deploy-dev.yml)
+```
+
+Run `gcloud auth login` and `gcloud auth application-default login` with the owner account. Needed tools: `gcloud`, `terraform` (>= 1.6), `gh`, `curl`, `jq`.
+
+## 1. Owner prerequisites (in this order)
+
+Agents never perform these (SAD, Prerequisites the owner performs).
+
+1. **GCP projects and billing.** Create `dev-archivist` and `prod-archivist` (or available IDs) and link a billing account to each. Find the billing account ID with `gcloud billing accounts list`. The budget currency (default `EUR`) must equal the billing account currency, or the budget is refused. Your account needs to administer the projects and the billing account.
+2. **Enable the APIs bootstrap itself depends on** (safe to repeat; bootstrap enables the full list afterwards):
+   ```sh
+   gcloud services enable cloudresourcemanager.googleapis.com serviceusage.googleapis.com \
+     cloudbilling.googleapis.com billingbudgets.googleapis.com --project "$P"
+   ```
+3. **Gemini API key.** In Google AI Studio create a separate project **without billing** and an API key; restrict the key to the Generative Language API (SAD, Credentials; calls through a billed project would count as a Paid Service). Keep it in your clipboard or password manager only.
+4. **Roles for the OAuth client.** In each project your account needs `roles/iap.settingsAdmin` and `roles/oauthconfig.editor` (project Owner is enough in a no-organisation personal project; see ADR-004).
+5. **OAuth consent screen and IAP OAuth client, once per project** (console; Terraform cannot create them without an organisation):
+   - Google Auth Platform (older name: APIs and Services, OAuth consent screen): user type **External**; add the owner Google account as test user (or publish the app).
+   - Create an OAuth client of type **Web application** ("Auto generate credentials" is acceptable per the SAD). For a custom IAP client the authorized redirect URI is `https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect` (edit the client after creation, when the ID is known). **(live run #24)** Confirm this redirect step against the console at first use.
+   - Note the client ID (`<id>.apps.googleusercontent.com`, public) and keep the client secret for step 3 of section 3.
+6. **A2 statement.** The owner's personal-use statement (BRD log row A2, BR-012, AC-015) must be on record before the real PDF is uploaded. It is in `docs/requirements/brd-archivist.md` row A2; section 5 repeats it as a gate.
+7. **The PDF and its edition.** Have the owner's PDF and the exact edition and printing text ready (BR-014), for example `DAMA-DMBOK2 2nd ed, 2017 printing`. Avoid commas in the text (section 5).
+
+## 2. Bootstrap, once per environment (`infra/bootstrap`)
+
+Source: `infra/bootstrap/main.tf`, `README.md` (Bootstrap infrastructure). The first apply keeps state locally, so use **one copy of the directory per environment**:
+
+```sh
+cp -R infra/bootstrap "$HOME/archivist-bootstrap-$ENV"
+cd "$HOME/archivist-bootstrap-$ENV"
+cp env/$ENV.tfvars.example env/$ENV.tfvars     # edit billing_account_id; keep this file out of Git
+terraform init
+terraform plan  -var-file=env/$ENV.tfvars
+terraform apply -var-file=env/$ENV.tfvars
+terraform output
+```
+
+`terraform output` prints `workload_identity_provider`, `deployer_service_account_email`, `planner_service_account_email` and `state_bucket` (`<project>-tfstate`). Expected resources: state bucket, Workload Identity pool and GitHub provider limited to `issacamara/archivist`, `deployer` (federates only from `refs/heads/development` for `dev`, `refs/heads/main` for `prod`) and `planner` service accounts, the custom role `archivistPlannerExtra`, the APIs, and the monthly budget (5 EUR, alerts at 50, 90, 100 percent actual and 100 percent forecast, sent to billing admins).
+
+**If you applied bootstrap before `archivistPlannerExtra` existed**, re-apply it for each environment (`terraform apply -var-file=env/$ENV.tfvars`); until then the plan job fails at refresh with permission errors.
+
+**Move bootstrap state into its bucket** (optional but recommended, so the state is versioned):
+
+```sh
+cat > backend_override.tf <<EOF
+terraform {
+  backend "gcs" {
+    bucket = "$P-tfstate"
+    prefix = "bootstrap"
+  }
+}
+EOF
+terraform init -migrate-state      # answer yes
+```
+
+Repeat sections 2 to 4 for `prod` when you promote (section 9); the dev apply of `infra/app` needs prod bootstrap first only if you set `prod_deployer_email`.
+
+## 3. Repository variables
+
+Set the variables for the environment (Settings, Secrets and variables, Actions, Variables). None is a secret. Names come from `.github/workflows/deploy-dev.yml` and `terraform-plan.yml`. Run in the bootstrap copy directory of that environment:
+
+```sh
+gh variable set DEV_GCP_WIF_PROVIDER  --body "$(terraform output -raw workload_identity_provider)"
+gh variable set DEV_GCP_DEPLOYER_SA   --body "$(terraform output -raw deployer_service_account_email)"
+gh variable set DEV_GCP_PLANNER_SA    --body "$(terraform output -raw planner_service_account_email)"
+gh variable set DEV_GCP_PROJECT_ID    --body "$P"
+gh variable set DEV_OWNER_EMAIL       --body "<owner-email>"
+```
+
+Use the `PROD_` prefix for `PROD_GCP_WIF_PROVIDER`, `PROD_GCP_PLANNER_SA`, `PROD_GCP_PROJECT_ID`, `PROD_OWNER_EMAIL` (read by `terraform-plan.yml`). The remaining `PROD_*` variables for deployment: see deploy-prod.yml (issue #22).
+
+Later, after the secrets exist (section 4, step 4):
+
+```sh
+gh variable set DEV_IAP_OAUTH_CLIENT_ID --body "<id>.apps.googleusercontent.com"
+gh variable set DEV_SECRETS_READY       --body "true"
+```
+
+Optional `DEV_TF_EXTRA_VARS` is a JSON object of other non-secret `infra/app` variables (same for `<ENV>_TF_EXTRA_VARS` in the plan workflow). **When dev uses `prod_deployer_email`, put it here** (`{"prod_deployer_email":"deployer@prod-archivist.iam.gserviceaccount.com"}`), otherwise the next CI apply removes the prod read binding. Behaviour when variables are missing (`deploy-dev.yml`, step "Check configuration"): `DEV_GCP_WIF_PROVIDER`, `DEV_GCP_DEPLOYER_SA`, `DEV_GCP_PROJECT_ID` or `DEV_OWNER_EMAIL` unset makes the run end with a "Deploy dev skipped" warning and nothing is applied; `DEV_SECRETS_READY` not `true` or `DEV_IAP_OAUTH_CLIENT_ID` unset makes it apply Terraform only ("apply only" warning).
+
+## 4. First deploy (staged: `secrets_ready`)
+
+Source: `README.md` (App infrastructure, Owner steps), `infra/app/variables.tf`, `infra/app/main.tf`, ADR-006.
+
+1. **First apply with the placeholder image and `secrets_ready = false`** (the defaults). The workflow lives on `development`, so for the very first apply use your own credentials; later applies run in CI as the `deployer`.
+   ```sh
+   cd infra/app
+   cp env/$ENV.tfvars.example env/$ENV.tfvars     # set owner_email; add prod_deployer_email for dev if used
+   terraform init -backend-config=env/$ENV.backend.hcl
+   terraform plan  -var-file=env/$ENV.tfvars
+   terraform apply -var-file=env/$ENV.tfvars
+   ```
+   Creates: Artifact Registry repo `archivist`, corpus bucket `<project>-corpus` (versioned), Firestore `(default)` (delete protection on, PITR off), secret containers `gemini-api-key` and `iap-oauth-client-secret` (no versions), service accounts `archivist-runtime` and `archivist-ingest`, Cloud Run service `archivist` (IAP on, max 1 instance, running the placeholder `us-docker.pkg.dev/cloudrun/container/hello`), job `archivist-ingest`, IAP bindings for the owner and the deployer. The service and job carry no secret references and no IAP settings yet. If it fails midway, fix the cause and re-run; Terraform resumes from state.
+2. **Add the secret versions** (values come from your clipboard; never paste them into files or chat):
+   ```sh
+   gcloud secrets versions add gemini-api-key --data-file=- --project "$P"            # paste key, Ctrl-D
+   gcloud secrets versions add iap-oauth-client-secret --data-file=- --project "$P"   # paste OAuth client secret, Ctrl-D
+   ```
+3. **Second apply with `secrets_ready = true`.** Uncomment and set `iap_oauth_client_id` and `secrets_ready = true` in `env/$ENV.tfvars`, then:
+   ```sh
+   terraform apply -var-file=env/$ENV.tfvars
+   ```
+   Flipping the flag before step 2 fails the plan because the secret version is missing. The IAP OAuth client secret ends up in Terraform state (T12, accepted; private versioned state bucket).
+4. **Set the repository variables** `DEV_IAP_OAUTH_CLIENT_ID` and `DEV_SECRETS_READY` (section 3) so CI applies the same values; keep local tfvars and variables identical to avoid drift.
+5. **First image deploy.** Merge into `development` (or run `gh workflow run deploy-dev.yml --ref development`). The run: plan with destroy guard, apply, drift check, build and push `sha-<commit>`, deploy the digest with `--no-traffic --tag cand-<sha7>`, smoke through IAP, shift traffic, set the same digest on `archivist-ingest`. Because the serving image is still outside our repository, this is the first deploy: `/healthz` 503 and `/api/ask` `not_ready` are accepted as warnings (SAD first-deploy exception). Read the job summary (digest, candidate and previous revision, smoke, shift, drift exit code).
+6. **First ingest** (section 5), after which `/healthz` returns the index version. Until the running image contains the index loader (issue #14) the app cannot report it.
+
+If the run only prints warnings and applies nothing, see the variable behaviour at the end of section 3.
+
+## 5. Ingest and re-ingest
+
+Source: `archivist/ingest.py` (`main`, `run`, `embed_with_resume`, `prune`), `infra/app/main.tf` (`google_cloud_run_v2_job.ingest`, command `python -m archivist.ingest`, timeout `3600s`, no retries), `archivist/index.py`.
+
+1. **Confirm A2 recorded.** Stop unless the owner's A2 personal-use statement (BRD row A2, BR-012, AC-015) is on record and the owner has confirmed it for this environment. Record the confirmation in the release or ingest record (GitHub comment on the deployment issue) before any real-PDF upload.
+2. **Upload the PDF** (exactly one `.pdf` under `source/`, or pass `--pdf` to choose):
+   ```sh
+   gcloud storage cp "./<file>.pdf" "gs://$BUCKET/source/<file>.pdf" --project "$P"
+   gcloud storage ls "gs://$BUCKET/source/"
+   ```
+3. **Run the job** (the job already has the env vars `CORPUS_BUCKET`, `EMBEDDING_MODEL_ID`, `PRIMARY_MODEL_ID`, `FALLBACK_MODEL_ID`, `MODEL_BACKEND` and `GEMINI_API_KEY` from Secret Manager; the only argument is the edition):
+   ```sh
+   gcloud run jobs execute "$JOB" --region "$REGION" --project "$P" \
+     --args="--edition=<edition and printing>" --wait
+   ```
+   gcloud splits `--args` on commas, so the edition text must not contain a comma (see `gcloud topic escaping` otherwise). To choose among several PDFs add `--pdf`: `--args="--edition=<edition>,--pdf=<file>.pdf"`. The job exits 0 on success and 1 on any failure (`IngestError`, `ConfigError` or an unexpected error); `--wait` returns that status.
+4. **Read the log** (counts and coverage only; the job never logs corpus text, prompts or keys):
+   ```sh
+   gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$JOB\"" \
+     --project "$P" --freshness=1d --limit=50 --format='value(textPayload)'
+   ```
+   Success line: `ingest done: version=<sha256>-<utc> chunks=<n> outline_coverage=<%> page_label_coverage=<%> text_page_coverage=<%> merged_outline_entries=<n> embedding_model=<id> embedding_dims=<n> pruned=<n>`. Check that the chunk count is plausible for the book, `page_label_coverage` is high (the job fails when more than 10 percent of outline-covered pages lack a printed page label) and `embedding_model` equals the configured `embedding_model_id`. If the edition, PDF sha256 and embedding model equal the current manifest the log says `index <version> is already current; nothing to do`.
+5. **Verify the index in the bucket:**
+   ```sh
+   V="$(gcloud storage cat "gs://$BUCKET/index/current" --project "$P")"; echo "$V"
+   gcloud storage cat "gs://$BUCKET/index/$V/manifest.json" --project "$P" | jq .
+   gcloud storage ls "gs://$BUCKET/index/"
+   ```
+   The manifest records edition, `pdf_sha256`, `embedding_model`, `embedding_dims`, `chunk_count`, `pages`, coverage and `created_utc`. The pointer `index/current` is written only after `chunks.jsonl` and `manifest.json` are complete.
+6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. **(live run #24)** `/healthz` and the index loader land with issue #14.
+7. **Retention.** The job keeps the newest 3 index folders (`index/<sha256>-<utc>/`) and the current one, and deletes older ones after a successful run. The corpus bucket keeps noncurrent copies of overwritten objects (such as `source/<file>.pdf`, `index/current`) for 30 days and at most 3 newer-version copies (`infra/app` lifecycle rules). Partial embedding progress lives in `work/<key>/` and is deleted after success.
+
+**Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run.
+
+**Re-ingest** (a new printing, a new edition text or a changed `embedding_model_id`): repeat steps 1 to 6 (upload the new PDF; remove or choose with `--pdf` so only one PDF is selected). The old index versions stay available for rollback within the last 3. A new source book (for example TOGAF) is a separate architecture change that repeats the trial (AC-018).
+
+Common ingest failures (`archivist/ingest.py`): `expected exactly one PDF under source/`; `PDF has no printed page labels`; `PDF has no outline`; `embedding model differs from EMBEDDING_MODEL_ID; refusing` (the job env and the client disagree: do not proceed, re-check the `embedding_model_id` Terraform variable); `missing env: GEMINI_API_KEY` (job applied before `secrets_ready = true`).
+
+## 6. IAP access check
+
+Run after the first traffic shift and after any IAP change (issue #24 records the results).
+
+```sh
+URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$P" --format='value(status.url)')"
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$URL/"      # unauthenticated
+gcloud run services get-iam-policy "$SERVICE" --region "$REGION" --project "$P"
+gcloud iap web get-iam-policy --resource-type=cloud-run --service="$SERVICE" --region="$REGION" --project "$P"
+```
+
+- **Unauthenticated:** a 3xx redirect whose location is on `accounts.google.com`, never a 2xx.
+- **Run invoker:** the `get-iam-policy` output lists `roles/run.invoker` for `serviceAccount:service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com` only, and no `allUsers`.
+- **IAP accessors:** `roles/iap.httpsResourceAccessor` for the owner user and the `deployer` service account only.
+- **Owner allowed:** open `$URL` in a browser signed in as the owner; expect the Archivist page. `$URL/healthz` shows `status` and `index_version` once an index is loaded.
+- **Second Google account refused:** open `$URL` in a private window signed in as a different Google account; expect the IAP access-denied page, not the app. Record performer, time and revision.
+- **No drift:** `cd infra/app && terraform init -backend-config=env/$ENV.backend.hcl && terraform plan -detailed-exitcode -var-file=env/$ENV.tfvars` exits 0.
+
+## 7. Routine deploy
+
+Merging a human-approved PR into `development` triggers `.github/workflows/deploy-dev.yml` (also `gh workflow run deploy-dev.yml --ref development`). Follow it with `gh run list --workflow deploy-dev.yml --limit 3` and `gh run view <run-id>`; the job summary is the deployment record (commit, image digest, candidate revision, previous revision, first-deploy flag, smoke, traffic shift, drift exit code, model IDs). The workflow, in order: Terraform plan with destroy guard (fails if the plan deletes or replaces the Firestore database or a storage bucket), apply of that saved plan, drift check (exit 0 required), build and push `sha-<commit>` with the digest captured, record and pin the serving revision, `gcloud run deploy --image <repo>@<digest> --no-traffic --tag cand-<sha7>`, smoke of the candidate URL through IAP (`/`, `/healthz`, `GET /api/entries`, one `POST /api/ask`; `busy` is a warning), traffic shift to the candidate and the same digest on `archivist-ingest`. A failing smoke leaves traffic on the previous revision and the failing revision stays without traffic for diagnosis; open a defect. A failure while shifting rolls traffic back to the previous revision automatically.
+
+Housekeeping: each deploy leaves a `cand-<sha7>` tag; prune with `gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --remove-tags=cand-<sha7>`. Only one deploy runs at a time (`concurrency: deploy-dev`, never cancelled, because cancelling an apply leaves a state lock).
+
+## 8. Rollback
+
+### 8.1 Traffic to the previous revision (seconds, no rebuild)
+
+```sh
+gcloud run revisions list --service "$SERVICE" --region "$REGION" --project "$P"
+gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --to-revisions=<previous-revision>=100
+```
+
+The previous revision name is in the deploy job summary. The rolled-back revision serves its own matching UI (hashed asset names). Then fix or revert through the normal gates. In prod this is an emergency step recorded in the release record and the follow-up fix uses the hotfix process (section 11). The next deploy pins traffic to whatever revision serves, so a manual rollback does not break the workflow.
+
+### 8.2 Image digest
+
+To return to a specific earlier image (and to keep the ingest job on a matching image):
+
+```sh
+gcloud artifacts docker images list "$REPO" --include-tags --project "$P"     # tags are sha-<commit>
+D="sha256:<digest>"
+gcloud run deploy "$SERVICE" --image "$REPO@$D" --region "$REGION" --project "$P" --no-traffic --tag cand-manual --quiet
+# smoke the candidate URL (section 6 style), then:
+gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --to-revisions=<new-revision>=100
+gcloud run jobs update "$JOB" --image "$REPO@$D" --region "$REGION" --project "$P" --quiet
+```
+
+The registry keeps the 10 most recent images (cleanup policy), so only recent digests are available.
+
+### 8.3 Bad index (pointer rollback)
+
+Old index folders are kept (last 3). Pick an older complete version and point `index/current` at it:
+
+```sh
+gcloud storage ls "gs://$BUCKET/index/"
+OLD="<sha256>-<utc>"       # must contain chunks.jsonl and manifest.json
+gcloud storage ls "gs://$BUCKET/index/$OLD/"
+printf %s "$OLD" | gcloud storage cp - "gs://$BUCKET/index/current" --project "$P"
+gcloud storage cat "gs://$BUCKET/index/current" --project "$P"
+```
+
+Then roll a revision (8.4) so the service reloads the pointer. The pointer file is a plain text version name; the old value is also kept as a noncurrent object for 30 days (`gcloud storage ls -a "gs://$BUCKET/index/current"`). Re-running ingest with the same PDF, edition and embedding model as the (rolled-back) current manifest does nothing; to ingest again, change the edition text or the PDF.
+
+### 8.4 Roll a revision (reload the index or a rotated secret)
+
+The SAD names `gcloud run services update archivist --update-env-vars INDEX_REFRESH=<utc>`. That adds an environment variable that `infra/app` does not manage, so the next drift check (`plan -detailed-exitcode`) would report a change. `infra/app` ignores changes to template labels, so use a label instead (label values: lowercase letters, digits, hyphens, underscores):
+
+```sh
+gcloud run services update "$SERVICE" --region "$REGION" --project "$P" --update-labels=index-refresh=<utc-digits>
+gcloud run services describe "$SERVICE" --region "$REGION" --project "$P" --format='value(status.latestCreatedRevisionName)'
+gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --to-revisions=<that-revision>=100
+```
+
+Traffic is pinned to a named revision by the deploy workflow, so the new revision receives none until the last command. **(live run #24)** Confirm that the label-created revision appears, takes traffic, and leaves `terraform plan -detailed-exitcode` at exit 0. If the plan reports a service-level `labels` change, remove the label with `--remove-labels=index-refresh` and use the SAD command instead. This deviates from the SAD wording on purpose; if #24 shows a problem, fall back to the SAD command and re-apply Terraform afterwards to remove the variable.
+
+## 9. Production promotion
+
+Per the SAD (CI and delivery, ADR-006); details of the workflow: see deploy-prod.yml (issue #22).
+
+1. Prod prerequisites: sections 1 to 4 for `prod` (project, billing, bootstrap, OAuth client, secrets, first staged apply with the prod values). The dev apply must include `prod_deployer_email` so the prod deployer can read the dev Artifact Registry repository (`infra/app` `google_artifact_registry_repository_iam_member.prod_reader`).
+2. Open the promotion PR from `development` into `main`. It must be merged with a **merge commit**, so `HEAD^2` is the reviewed development commit; otherwise the workflow fails before deploying. The PR records the image digest. The owner's human production decision covers that exact PR head.
+3. On the push to `main`, `deploy-prod.yml` resolves the development commit, copies that digest from the dev registry to prod (no rebuild), applies Terraform with the destroy guard, deploys a no-traffic candidate, smokes it through IAP, shifts traffic and updates the ingest job image. Read its job summary for digest and revisions.
+4. The owner uploads the PDF and runs the first prod ingest (section 5 with `ENV=prod`, A2 confirmation included), rolls a revision (8.4), and runs the IAP checks (section 6).
+5. Prod rollback is 8.1 to 8.4 with the prod project; treat it as an emergency (section 11).
+
+## 10. Recovery
+
+### 10.1 Saved entries (Firestore)
+
+Point-in-time recovery is off and there is no scheduled export: a deleted entry is gone. The database has delete protection (`delete_protection_state = "DELETE_PROTECTION_ENABLED"`), `prevent_destroy`, and CI refuses plans that delete it. The only recovery path is an export you take beforehand, so take one before any risky change:
+
+```sh
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+gcloud firestore export "gs://$BUCKET/exports/$STAMP" --project "$P"
+gcloud storage ls "gs://$BUCKET/exports/$STAMP/"
+```
+
+If the export fails with a permission error on the bucket, the error names the principal; grant it `roles/storage.objectUser` on the corpus bucket by hand and record a Terraform follow-up. **(live run #24)** The export has not been run yet.
+
+Restore (the import writes documents from the export, overwriting those with the same IDs; it does not delete newer ones):
+
+```sh
+gcloud firestore import "gs://$BUCKET/exports/$STAMP/$STAMP.overall_export_metadata" --collection-ids=entries --project "$P"
+```
+
+Use the actual metadata file name printed by the `ls` above. After an accidental database deletion attempt: delete protection blocks it; to remove it on purpose, change the Terraform setting through a reviewed PR first.
+
+### 10.2 Corpus bucket (PDF, index)
+
+The bucket is versioned and has `force_destroy = false` and `prevent_destroy`. Restore a deleted or overwritten object from a noncurrent generation (kept 30 days):
+
+```sh
+gcloud storage ls -a "gs://$BUCKET/source/<file>.pdf" --project "$P"      # shows #<generation>
+gcloud storage cp "gs://$BUCKET/source/<file>.pdf#<generation>" "gs://$BUCKET/source/<file>.pdf" --project "$P"
+```
+
+A lost index is rebuilt by re-running ingest (section 5) from the PDF; a lost PDF is re-uploaded from the owner's copy.
+
+### 10.3 Terraform state and locks
+
+State: bucket `<project>-tfstate`, prefix `app` (`bootstrap` once migrated), versioned, noncurrent versions kept 30 days, GCS native locking.
+
+- **Stuck lock** (a failed run left a lock): confirm no apply is running (`gh run list --workflow deploy-dev.yml`), then from `infra/app` after `terraform init -backend-config=env/$ENV.backend.hcl` run `terraform force-unlock <lock-id>` (the ID is in the error message), as the owner.
+- **Corrupt or wrong state:** list and restore the previous version of the state object:
+  ```sh
+  gcloud storage ls -a "gs://$P-tfstate/app/" --project "$P"
+  gcloud storage cp "gs://$P-tfstate/app/default.tfstate#<generation>" "gs://$P-tfstate/app/default.tfstate" --project "$P"
+  terraform plan -var-file=env/$ENV.tfvars      # check the result before any apply
+  ```
+- **Lost Workload Identity or IAP configuration:** re-apply `infra/bootstrap` (from your bootstrap copy directory) or `infra/app` as the owner.
+- **State bucket deleted:** the bucket is created by bootstrap and not protected from the owner; recreate it with `terraform apply` of `infra/bootstrap`, then restore state from your latest copy or re-import resources (`terraform import`), reviewing the plan first.
+
+### 10.4 Lost or leaked secrets
+
+- **Gemini API key** (lost, leaked or abused): create a new key in the unbilled AI Studio project, restricted as in section 1; add a version, disable the old one, roll a revision and the job picks it up at its next run:
+  ```sh
+  gcloud secrets versions add gemini-api-key --data-file=- --project "$P"     # paste key, Ctrl-D
+  gcloud secrets versions list gemini-api-key --project "$P"
+  gcloud secrets versions disable <old-version> --secret=gemini-api-key --project "$P"
+  ```
+  then 8.4. The service reads `version = "latest"` when a revision starts. Never log or paste the key; delete the leaked key in AI Studio.
+- **IAP OAuth client secret:** rotate it in the console, add a version of `iap-oauth-client-secret` (as above), then re-apply `infra/app` (`terraform apply -var-file=env/$ENV.tfvars`, or let CI do it with the same variable values) so `google_iap_settings` takes the new secret.
+- **IAP lockout (break-glass):** with your own `gcloud` login, restore the accessor binding, then make Terraform agree (a reviewed `infra/app` change or re-apply):
+  ```sh
+  gcloud iap web add-iam-policy-binding --resource-type=cloud-run --service="$SERVICE" --region="$REGION" \
+    --member="user:<owner-email>" --role="roles/iap.httpsResourceAccessor" --project "$P"
+  ```
+  **(live run #24)** Confirm the flags with `gcloud iap web add-iam-policy-binding --help` at first use.
+
+### 10.5 Budget alert response
+
+Alerts (50, 90, 100 percent actual, 100 percent forecast of 5 EUR a month per project) go to billing admins. Open Billing, Reports, filter by the project and group by SKU. Normal cost is near zero (scale to zero, max 1 instance, free Gemini quota). If it is not: check Cloud Run request count and logs for the service for loops or abuse (IAP should keep outsiders out), Artifact Registry and bucket sizes, and a Gemini key attached to a billed project. To stop spend quickly, disable the key (`gcloud secrets versions disable ...`, 10.4) and, if Cloud Run itself is the source, remove the IAP accessor with `gcloud iap web remove-iam-policy-binding` (same flags as 10.4) until the cause is fixed. To change the budget, change `budget_amount` or `budget_currency` in `infra/bootstrap` and re-apply as the owner. The cap on asks per day is the `ask_daily_limit` variable (default 200; set it through `DEV_TF_EXTRA_VARS`).
+
+### 10.6 Gemini quota and `busy`
+
+Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
+
+1. **Paid Gemini API (no code, no re-ingest):** create a key in a billed project, add it as a new version of `gemini-api-key`, disable the old version, roll a revision (8.4). The 5 EUR budget then covers spend, and the data-use terms change; the owner decides.
+2. **Vertex AI** (`model_backend = "vertex"`): not implemented yet. `archivist/models.py` `from_env` accepts only `gemini_api`, and `infra/app` grants no `roles/aiplatform.user`. It needs a code and Terraform change, Vertex model IDs and a re-ingest (ADR-007); raise it as a new issue.
+
+## 11. Emergency hotfix
+
+Follow `docs/operating-guide.md`, section "Defects and emergencies": branch from `main` in a dedicated worktree, smallest fix plus regression test, PR into `main`, required checks and QA, exact-head human production decision, deploy and verify with the documented rollback (section 8), then a linked follow-up PR into `development` with its own merge decision and checks.
+
+## 12. SAD failure handling to runbook procedure
+
+| SAD failure handling | Procedure |
+| --- | --- |
+| Smoke fails on the candidate | Section 7: no traffic moved; read the job summary; failing revision kept for diagnosis; defect triage |
+| Fault found after traffic moved | 8.1 (and 8.2 for an image), then a fix or hotfix PR (section 11) |
+| Bad index | 8.3, then 8.4 |
+| Primary model unavailable or out of quota | 10.6 (automatic fallback; paid switch when persistent) |
+| IAP misconfiguration locks the owner out | 10.4, IAP lockout |
+| Saved entries lost or deleted | 10.1 (export before risky changes; no other recovery) |
+| Schema migration | None in this design; entries carry `schema_version: 1` so a later change can migrate in place |
+| Infrastructure failure, failed apply, stuck lock, corrupt state, lost WIF or IAP configuration | 10.3 |
+| First-deploy 503 | Section 4, step 5 and section 5 |
+| Budget alert | 10.5 |
+| Leaked or lost secret | 10.4 |
+
+## 13. Known first-run risks (verified by #24)
+
+Items that nothing in the repository can prove until a real run on dev:
+
+1. The `google-github-actions/auth` ID token with the OAuth client ID as audience is accepted by IAP for the `deployer` service account, and candidate tag URLs (`cand-<sha7>---...`) are reachable through IAP (ADR-006, `deploy-dev.yml`).
+2. The first-deploy exception: serving revision on the placeholder image, `/healthz` 503 and `not_ready` accepted once, strict afterwards.
+3. Native IAP on the Cloud Run service with `google_iap_settings` and the custom OAuth client (redirect URI step in section 1, step 5); the IAP service agent exists before the invoker binding is applied.
+4. API enablement order in a brand-new project (section 1, step 2) and the `archivistPlannerExtra` re-apply for projects bootstrapped earlier.
+5. Drift check exit 0 after apply, and after a label-created revision (8.4).
+6. The `gcloud run jobs execute --args="--edition=..."` quoting with spaces, and the log line format of section 5.
+7. Firestore export permission on the corpus bucket and the import (10.1); the `gcloud iap web ... binding` flags (10.4).
+8. Free-tier embedding quota for a full book: how often ingest waits or needs a resume (section 5).
+9. `/healthz` returning the index version and the app reloading `index/current` on a new revision depend on issue #14.
+10. Prod values of `deploy-prod.yml` (issue #22) and the first prod promotion, which belong to the later release.
+11. Accepted risks: EEA paid-only clause (T13) and the IAP OAuth client secret in Terraform state (T12).
+
+## 14. Verified against
+
+Commit `bfb6ce9` (tip of `epic/5`) unless stated. The docs-only change adds this file only.
+
+| Runbook item | Source |
+| --- | --- |
+| Bootstrap steps, outputs, state migration, planner role | `README.md` lines 19 to 41; `infra/bootstrap/main.tf` (apis, state bucket, WIF, deployer, planner, custom role, budget); `infra/bootstrap/outputs.tf` |
+| Bootstrap variables and tfvars | `infra/bootstrap/variables.tf`; `infra/bootstrap/env/*.tfvars.example` |
+| Staged apply, `secrets_ready`, `iap_oauth_client_id`, `prod_deployer_email`, defaults | `README.md` lines 43 to 55; `infra/app/variables.tf`; `infra/app/env/*.tfvars.example`, `env/*.backend.hcl` |
+| Resource names (service, job, secrets, bucket, Firestore, protection) | `infra/app/main.tf` lines 18 to 20, 94 to 146, 149 to 169, 241 to 438 |
+| Bucket lifecycle (30 days noncurrent, 3 newer versions) | `infra/app/main.tf` lines 102 to 124 |
+| Repository variables and skip behaviour | `.github/workflows/deploy-dev.yml` lines 36 to 72; `.github/workflows/terraform-plan.yml`; `README.md` lines 61 to 89; `scripts/deploy_dev.py` (`REQUIRED_VARS`, `check-config`) |
+| Deploy order, `--no-traffic --tag cand-<sha7>`, traffic, job image, rollback, summary | `.github/workflows/deploy-dev.yml` lines 89 to 245; image repository path line 132 |
+| Smoke checks and first-deploy exception | `scripts/deploy_dev.py` (`check_healthz`, `check_ask`, `smoke`) |
+| Ingest command, `--edition`, `--pdf`, exit codes, log line, resume, Busy, prune, 3 versions | `archivist/ingest.py` (`main` 323 to 349, `run` 235 to 320, `embed_with_resume` 174 to 216, `prune` 219 to 232); `archivist/index.py` (`CURRENT`, `RETAIN_VERSIONS`) |
+| Job env vars and secret wiring | `infra/app/main.tf` lines 29 to 35, 400 to 420; `archivist/models.py` `from_env` |
+| Paid switch, Vertex not implemented | `docs/architecture/adr/ADR-007-free-gemini-api-primary-and-fallback.md`; `archivist/models.py` `from_env` |
+| Failure handling, recovery, A2 gate | `docs/architecture/sad-archivist.md` (Deployment and operations, Terraform for cloud, Test strategy row AC-015); BRD log row A2 |
+| Hotfix | `docs/operating-guide.md`, Defects and emergencies |
+| Not verifiable offline | The `(live run #24)` items and section 13 |
