@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           repo="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/archivist/archivist"
-          docker buildx build --push \
+          docker buildx build --push --provenance=false \
             --tag "${repo}:sha-${GITHUB_SHA}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --metadata-file "$RUNNER_TEMP/build.json" .
@@ -146,8 +146,11 @@ jobs:
           set -euo pipefail
           gcloud run services describe "$SERVICE" --region "$REGION" --project "$GCP_PROJECT_ID" --format=json > "$RUNNER_TEMP/before.json"
           python3 scripts/deploy_dev.py serving-revision "$RUNNER_TEMP/before.json" >/dev/null
-          python3 scripts/deploy_dev.py first-deploy "$RUNNER_TEMP/before.json" "$REPO" >/dev/null
           prev="$(sed -n 's/^revision=//p' "$GITHUB_OUTPUT" | tail -n1)"
+          # First deploy is decided from the image of the SERVING revision, never the service template
+          # (a failed earlier attempt already replaced the template with its candidate).
+          gcloud run revisions describe "$prev" --region "$REGION" --project "$GCP_PROJECT_ID" --format=json > "$RUNNER_TEMP/serving.json"
+          python3 scripts/deploy_dev.py first-deploy "$RUNNER_TEMP/serving.json" "$REPO" >/dev/null
           # Pin first, so the --no-traffic deploy can never shift traffic by following "latest".
           gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$GCP_PROJECT_ID" --to-revisions="${prev}=100"
 

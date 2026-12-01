@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # SAD "Review and apply": never destroy (or replace) these through CI.
@@ -65,11 +66,18 @@ def serving_revision(service: dict) -> str:
     return max(traffic, key=lambda t: t.get("percent", 0))["revisionName"]
 
 
-def is_first_deploy(service: dict, registry_prefix: str) -> bool:
-    """True while the serving image is not from our registry (placeholder from the first apply)."""
-    return not service["spec"]["template"]["spec"]["containers"][0]["image"].startswith(
-        registry_prefix
-    )
+def revision_image(revision: dict) -> str:
+    """Image of `gcloud run revisions describe --format=json` (v1 Revision)."""
+    return revision["spec"]["containers"][0]["image"]
+
+
+def is_first_deploy(serving_image: str, repo: str) -> bool:
+    """True only while the SERVING revision runs an image outside our repository.
+
+    The service template image is not used: `gcloud run deploy --no-traffic` replaces it with the
+    candidate, so after a failed first attempt it would wrongly look like a later deploy.
+    """
+    return not serving_image.startswith((repo + "@", repo + ":"))
 
 
 def candidate_url(service: dict, tag: str) -> str:
@@ -136,8 +144,15 @@ def check_ask(
     ], []
 
 
+GOOGLE_SIGNIN_HOST = "accounts.google.com"
+
+
 def smoke(fetch, first_deploy: bool) -> tuple[list[str], list[str]]:
-    """fetch(method, path, json_body) -> (status, content_type, text). Returns (failures, warnings)."""
+    """fetch(method, path, json_body, auth=True) -> (status, content_type, text).
+
+    A 3xx answer carries the Location host (nothing else) as text; it is never followed.
+    Returns (failures, warnings).
+    """
 
     def js(text):
         try:
@@ -145,42 +160,76 @@ def smoke(fetch, first_deploy: bool) -> tuple[list[str], list[str]]:
         except ValueError:
             return None
 
+    def redirected(path, status, host):
+        why = (
+            "IAP rejected the deployer ID token (sign-in redirect)"
+            if host == GOOGLE_SIGNIN_HOST
+            else "unexpected redirect"
+        )
+        return [f"{path} answered {status} redirect to host {host or '(relative)'}: {why}"]
+
     fails: list[str] = []
     warns: list[str] = []
-    s, c, t = fetch("GET", "/", None)
-    fails += check_shell(s, c, t)
-    s, _, t = fetch("GET", "/healthz", None)
-    f, w = check_healthz(s, js(t), first_deploy)
-    fails, warns = fails + f, warns + w
-    s, _, t = fetch("GET", "/api/entries", None)
-    fails += check_entries(s, js(t))
-    s, _, t = fetch("POST", "/api/ask", ASK_BODY)
-    f, w = check_ask(s, js(t), first_deploy)
-    return fails + f, warns + w
+    # T1 evidence: without a token the candidate must send the caller to Google sign-in.
+    s, _, t = fetch("GET", "/", None, False)
+    if s // 100 == 3 and t == GOOGLE_SIGNIN_HOST:
+        pass
+    elif s // 100 == 2:
+        fails.append(f"T1: unauthenticated GET / answered {s}: candidate is not behind IAP")
+    else:
+        warns.append(f"T1: unauthenticated GET / answered {s} {t}, expected sign-in redirect")
+
+    for method, path, body in (
+        ("GET", "/", None),
+        ("GET", "/healthz", None),
+        ("GET", "/api/entries", None),
+        ("POST", "/api/ask", ASK_BODY),
+    ):
+        s, c, t = fetch(method, path, body, True)
+        if s // 100 == 3:
+            return fails + redirected(path, s, t), warns
+        if path == "/":
+            fails += check_shell(s, c, t)
+        elif path == "/healthz":
+            f, w = check_healthz(s, js(t), first_deploy)
+            fails, warns = fails + f, warns + w
+        elif path == "/api/entries":
+            fails += check_entries(s, js(t))
+        else:
+            f, w = check_ask(s, js(t), first_deploy)
+            fails, warns = fails + f, warns + w
+    return fails, warns
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would re-send Authorization to the redirect target; never follow."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def http_fetch(base: str, token: str):
-    def fetch(method, path, body):
+    opener = urllib.request.build_opener(_NoRedirect)
+
+    def fetch(method, path, body, auth=True):
         data = json.dumps(body).encode() if body is not None else None
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = {"Authorization": f"Bearer {token}"} if auth else {}
         if data:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(
             base.rstrip("/") + path, data=data, headers=headers, method=method
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310 (https URL from gcloud)
+            with opener.open(req, timeout=120) as r:
                 return (
                     r.status,
                     r.headers.get("content-type", ""),
                     r.read().decode(errors="replace"),
                 )
         except urllib.error.HTTPError as e:
-            return (
-                e.code,
-                e.headers.get("content-type", ""),
-                e.read().decode(errors="replace"),
-            )
+            if e.code // 100 == 3:  # host only: the query may carry sign-in state
+                return e.code, "", urllib.parse.urlsplit(e.headers.get("Location", "")).hostname or ""
+            return e.code, e.headers.get("content-type", ""), e.read().decode(errors="replace")
 
     return fetch
 
@@ -211,8 +260,8 @@ def main(argv=None) -> int:
     for name in ("serving-revision", "model-ids"):
         sub.add_parser(name).add_argument("service_json")
     c = sub.add_parser("first-deploy")
-    c.add_argument("service_json")
-    c.add_argument("registry_prefix")
+    c.add_argument("revision_json")
+    c.add_argument("repo")
     c = sub.add_parser("candidate-url")
     c.add_argument("service_json")
     c.add_argument("tag")
@@ -249,7 +298,7 @@ def main(argv=None) -> int:
     elif a.cmd == "first-deploy":
         _out(
             "first_deploy",
-            str(is_first_deploy(_load(a.service_json), a.registry_prefix)).lower(),
+            str(is_first_deploy(revision_image(_load(a.revision_json)), a.repo)).lower(),
         )
     elif a.cmd == "candidate-url":
         _out("url", candidate_url(_load(a.service_json), a.tag))
@@ -260,7 +309,11 @@ def main(argv=None) -> int:
         if not token or not a.base_url.startswith("https://"):
             print("smoke needs SMOKE_TOKEN and an https base URL", file=sys.stderr)
             return 2
-        fails, warns = smoke(http_fetch(a.base_url, token), a.first_deploy)
+        try:
+            fails, warns = smoke(http_fetch(a.base_url, token), a.first_deploy)
+        except (urllib.error.URLError, OSError) as e:  # timeouts are OSError
+            print(f"::error::smoke request failed: {type(e).__name__}", file=sys.stderr)
+            return 1
         for w in warns:
             print(f"::warning::{w}")
         for f in fails:

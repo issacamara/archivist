@@ -95,9 +95,21 @@ def test_serving_revision_and_candidate_url():
         d.serving_revision(service())
 
 
-def test_first_deploy_detects_placeholder_image():
-    assert d.is_first_deploy(service(image=d.PLACEHOLDER_IMAGE), REG)
-    assert not d.is_first_deploy(service(), REG)
+def revision(image):
+    return {"spec": {"containers": [{"image": image}]}}
+
+
+def test_first_deploy_is_decided_by_the_serving_revision_image():
+    # Template is ours (failed first attempt); serving revision is the placeholder.
+    assert d.is_first_deploy(d.revision_image(revision(d.PLACEHOLDER_IMAGE)), REG)
+    # Serving revision from our registry: strict, whatever else is in the service.
+    assert not d.is_first_deploy(d.revision_image(revision(REG + "@" + SHA)), REG)
+    assert not d.is_first_deploy(REG + ":sha-abc", REG)
+
+
+def test_first_deploy_cannot_be_spoofed_by_lookalike_images():
+    for img in (REG + "x@" + SHA, "evil.example/" + REG + "@" + SHA, REG):
+        assert d.is_first_deploy(img, REG)
 
 
 def test_model_ids():
@@ -125,7 +137,12 @@ def fetcher(**override):
         "/api/ask": ASK,
         **override,
     }
-    return lambda method, path, body: routes[path]
+    unauth = (302, "", d.GOOGLE_SIGNIN_HOST)
+
+    def fetch(method, path, body, auth=True):
+        return routes[path] if auth else unauth
+
+    return fetch
 
 
 def test_smoke_passes():
@@ -200,3 +217,65 @@ def test_workflow_actions_pinned_and_no_inline_expressions_in_run():
             assert len(s["uses"].split("@")[1]) == 40, s["uses"]
         if "run" in s:
             assert "${{" not in s["run"], s.get("name")
+
+
+def test_unauthenticated_request_must_be_sent_to_google_sign_in():
+    def f(unauth):
+        return lambda m, p, b, auth=True: fetcher()(m, p, b, auth) if auth else unauth
+
+    fails, warns = d.smoke(f((200, "text/html", '<div id="root">')), False)
+    assert any("not behind IAP" in x for x in fails)
+    fails, warns = d.smoke(f((403, "", "")), False)
+    assert fails == [] and len(warns) == 1
+
+
+def test_redirect_with_token_fails_with_iap_message():
+    def fetch(m, p, b, auth=True):
+        return (302, "", d.GOOGLE_SIGNIN_HOST)
+
+    fails, _ = d.smoke(fetch, False)
+    assert len(fails) == 1 and "IAP rejected" in fails[0]
+
+
+def test_http_fetch_never_sends_token_to_redirect_target():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen = []
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        log_message = lambda *a: None  # noqa: E731
+
+    target = HTTPServer(("127.0.0.1", 0), Target)
+
+    class Origin(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            loc = f"http://127.0.0.1:{target.server_port}/x?secret=1"
+            self.send_header("Location", loc)
+            self.end_headers()
+
+        log_message = lambda *a: None  # noqa: E731
+
+    origin = HTTPServer(("127.0.0.1", 0), Origin)
+    for srv in (target, origin):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        fetch = d.http_fetch(f"http://127.0.0.1:{origin.server_port}", "TOKEN")
+        status, _, text = fetch("GET", "/", None, True)
+    finally:
+        origin.shutdown()
+        target.shutdown()
+    assert status == 302 and text == "127.0.0.1"  # host only, no query
+    assert seen == []
+
+
+def test_smoke_cli_reports_connection_errors(monkeypatch, capsys):
+    monkeypatch.setenv("SMOKE_TOKEN", "t")
+    assert d.main(["smoke", "https://127.0.0.1:1"]) == 1
+    assert "::error::smoke request failed" in capsys.readouterr().err
