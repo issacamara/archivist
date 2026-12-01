@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import random
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -85,6 +86,7 @@ class ModelClient:
     rand: Callable[[], float] = random.random  # noqa: S311 - jitter, not security
     _skip_until: dict[str, datetime] = field(default_factory=dict)
     _failures: dict[str, int] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def generate(self, prompt: str, schema: type[BaseModel]) -> Generated:
         for role, model, timeout in (
@@ -99,7 +101,8 @@ class ModelClient:
             except ModelFailure as f:
                 self._mark(role, f.kind)
                 continue
-            self._failures.pop(role, None)
+            with self._lock:
+                self._failures.pop(role, None)
             return Generated(role, data)
         raise Busy(self._retry_after(("primary", "fallback")))
 
@@ -121,36 +124,42 @@ class ModelClient:
         except ModelFailure as f:
             self._mark("embedding", f.kind)
             raise Busy(self._retry_after(("embedding",))) from None
-        self._failures.pop("embedding", None)
+        with self._lock:
+            self._failures.pop("embedding", None)
         return out
 
     def _skipped(self, key: str) -> bool:
-        until = self._skip_until.get(key)
+        with self._lock:
+            until = self._skip_until.get(key)
         return until is not None and self.now() < until
 
     def _mark(self, key: str, kind: FailureKind) -> None:
         now = self.now()
-        if kind == "quota":
-            # shortcut: daily quota resets at midnight Pacific; 08:00 UTC is exact in
-            # winter, an hour late in summer. Use tzdata if that ever matters.
-            reset = now.replace(hour=8, minute=0, second=0, microsecond=0)
-            until = reset if reset > now else reset + timedelta(days=1)
-        elif kind == "rate":
-            until = now + timedelta(seconds=RATE_LIMIT_SKIP_S)
-        else:
-            n = self._failures.get(key, 0) + 1
-            self._failures[key] = n
-            delay = min(TRANSIENT_CAP_S, TRANSIENT_BASE_S * 2 ** (n - 1))
-            until = now + timedelta(seconds=delay * (0.5 + self.rand() / 2))
-        self._skip_until[key] = until
+        with self._lock:
+            if kind == "quota":
+                # shortcut: daily quota resets at midnight Pacific; 08:00 UTC is exact
+                # in winter, an hour late in summer. Use tzdata if that ever matters.
+                reset = now.replace(hour=8, minute=0, second=0, microsecond=0)
+                until = reset if reset > now else reset + timedelta(days=1)
+            elif kind == "rate":
+                until = now + timedelta(seconds=RATE_LIMIT_SKIP_S)
+            else:
+                n = self._failures.get(key, 0) + 1
+                self._failures[key] = n
+                delay = min(TRANSIENT_CAP_S, TRANSIENT_BASE_S * 2 ** (n - 1))
+                until = now + timedelta(seconds=delay * (0.5 + self.rand() / 2))
+            # never shorten an existing skip (e.g. late rate limit after quota)
+            self._skip_until[key] = max(until, self._skip_until.get(key, until))
         log.warning("model_unavailable role=%s kind=%s", key, kind)
 
     def _retry_after(self, keys: tuple[str, ...]) -> int:
         now = self.now()
+        with self._lock:
+            skips = dict(self._skip_until)
         waits = [
-            (self._skip_until[k] - now).total_seconds()
+            (skips[k] - now).total_seconds()
             for k in keys
-            if k in self._skip_until and self._skip_until[k] > now
+            if k in skips and skips[k] > now
         ]
         # Nothing flagged (e.g. skips expired mid-call): suggest the transient base.
         wait = min(waits) if waits else TRANSIENT_BASE_S
@@ -215,6 +224,14 @@ class GenaiTransport:
         return [list(e.values or []) for e in resp.embeddings or []]
 
 
+def _is_daily_quota(exc: Any) -> bool:
+    # Message, status and error details (quota ids such as
+    # GenerateRequestsPerDayPerProjectPerModel); unknown fails safe to rate limit.
+    text = f"{exc.status} {exc.message} {getattr(exc, 'details', '')}"
+    text = "".join(text.lower().split()).replace("_", "")
+    return "perday" in text
+
+
 def _translate(exc: Exception) -> Exception:
     """Map a client exception to ModelFailure/Rejected without carrying its text."""
     import httpx
@@ -225,8 +242,7 @@ def _translate(exc: Exception) -> Exception:
     if isinstance(exc, errors.APIError):
         code = exc.code
         if code == 429 or exc.status == "RESOURCE_EXHAUSTED":
-            text = f"{exc.status} {exc.message}".lower().replace(" ", "")
-            return ModelFailure("quota" if "perday" in text else "rate")
+            return ModelFailure("quota" if _is_daily_quota(exc) else "rate")
         if code >= 500:
             return ModelFailure("server")
         return Rejected(f"http {code}")
@@ -238,8 +254,9 @@ def _translate(exc: Exception) -> Exception:
 def from_env(env: dict[str, str] | None = None) -> ModelClient:
     """Build the real client from env (Cloud Run injects the Secret Manager key)."""
     env = os.environ if env is None else env
-    if env.get("MODEL_BACKEND", "gemini") != "gemini":
-        raise ConfigError("MODEL_BACKEND: only 'gemini' is implemented")
+    # Terraform variable model_backend (SAD, ADR-007); "vertex" is a later upgrade path.
+    if env.get("MODEL_BACKEND", "gemini_api") != "gemini_api":
+        raise ConfigError("MODEL_BACKEND: only 'gemini_api' is implemented")
     names = (
         "GEMINI_API_KEY",
         "PRIMARY_MODEL_ID",

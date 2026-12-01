@@ -1,4 +1,6 @@
 import logging
+import threading
+from datetime import timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -303,3 +305,70 @@ def test_transport_returns_text_and_empty_is_malformed_through_client():
 def test_transport_embed_values():
     r = SimpleNamespace(embeddings=[SimpleNamespace(values=[1.0, 2.0])])
     assert models.GenaiTransport(FakeGenai(r)).embed("m", ["a"], 30) == [[1.0, 2.0]]
+
+
+def test_from_env_backend_values():
+    env = {
+        "GEMINI_API_KEY": "k",
+        "PRIMARY_MODEL_ID": "p",
+        "FALLBACK_MODEL_ID": "f",
+        "EMBEDDING_MODEL_ID": "e",
+    }
+    models.from_env({**env, "MODEL_BACKEND": "gemini_api"})
+    models.from_env(env)  # default is gemini_api
+    for bad in ("gemini", "vertex", "", "other"):
+        with pytest.raises(ConfigError):
+            models.from_env({**env, "MODEL_BACKEND": bad})
+
+
+@pytest.mark.parametrize(
+    "message,details,expected",
+    [
+        ("quota exceeded per\nday", None, "quota"),
+        ("quota   exceeded  per \t day", None, "quota"),
+        (
+            "Resource exhausted",
+            [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel"}],
+            "quota",
+        ),
+        ("Resource exhausted", {"quota_id": "requests_per_day"}, "quota"),
+        (
+            "Resource exhausted",
+            [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel"}],
+            "rate",
+        ),
+        ("Resource exhausted", None, "rate"),
+    ],
+)
+def test_quota_detection(message, details, expected):
+    exc = api_error(429, "RESOURCE_EXHAUSTED", message)
+    exc.details = details
+    assert kind_of(exc) == expected
+
+
+def test_late_rate_limit_does_not_shorten_quota_skip():
+    clock = FakeClock()
+    client, _ = make_client({}, clock)
+    client._mark("primary", "quota")
+    quota_until = client._skip_until["primary"]
+    client._mark("primary", "rate")
+    assert client._skip_until["primary"] == quota_until
+    client._mark("fallback", "rate")
+    client._mark("fallback", "server")  # 5 s < 60 s remaining
+    assert client._skip_until["fallback"] - clock() == timedelta(seconds=60)
+
+
+def test_concurrent_failures_do_not_lose_counts():
+    client, _ = make_client({PRIMARY: [ModelFailure("server")]})
+    barrier = threading.Barrier(64)
+
+    def work():
+        barrier.wait()
+        client._mark("primary", "server")
+
+    threads = [threading.Thread(target=work) for _ in range(64)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert client._failures["primary"] == 64
