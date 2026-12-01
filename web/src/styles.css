@@ -318,12 +318,12 @@ button,
     transform var(--t),
     box-shadow var(--t);
 }
-button:hover:not([disabled]),
+button:hover:not([disabled]):not([aria-disabled="true"]),
 .btn:hover {
   background: var(--surface2);
   border-color: var(--primary);
 }
-button:active:not([disabled]) {
+button:active:not([disabled]):not([aria-disabled="true"]) {
   transform: translateY(1px);
 }
 button.primary,
@@ -332,7 +332,7 @@ button.primary,
   border-color: var(--primary);
   color: var(--on-primary);
 }
-button.primary:hover:not([disabled]),
+button.primary:hover:not([disabled]):not([aria-disabled="true"]),
 .btn.primary:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
@@ -345,11 +345,12 @@ button.danger {
 :root[data-theme="dark"] button.danger {
   color: #1b0a0d;
 }
-button.danger:hover:not([disabled]) {
+button.danger:hover:not([disabled]):not([aria-disabled="true"]) {
   filter: brightness(1.08);
   background: var(--bad);
 }
-button[disabled] {
+button[disabled],
+button[aria-disabled="true"] {
   opacity: 0.6;
   cursor: not-allowed;
   border-style: dashed;
@@ -503,7 +504,11 @@ select:focus-visible {
 
 .sr {
   position: absolute;
-  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 @keyframes in {
   from {
@@ -590,4 +595,43 @@ select:focus-visible {
   color: inherit;
   border-color: currentColor;
   margin-left: auto;
+}
+
+.entry-meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0 0 0.5rem;
+}
+.entry .answer p {
+  white-space: pre-wrap;
+}
+.entry-edit label {
+  display: block;
+  margin-top: 0.9rem;
+}
+dialog {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--fg);
+  max-width: 26rem;
+  box-shadow: var(--shadow-pop);
+  padding: 1.5rem;
+}
+dialog::backdrop {
+  background: rgba(8, 12, 24, 0.62);
+}
+dialog[open] {
+  animation: in 0.2s ease-out;
+}
+
+.entry h2,
+.entry .answer p,
+.entry-edit textarea,
+.cite > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.card {
+  min-width: 0;
 }
