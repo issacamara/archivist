@@ -204,7 +204,7 @@ def test_promotion_copies_the_dev_digest_and_never_builds(tmp_path):
     c = r["calls"]
     tag = f"{REPO}:sha-{r['dev_commit']}"
     assert (
-        f"docker buildx imagetools create --tag {tag} "
+        f"docker buildx imagetools create --prefer-index=false --tag {tag} "
         f"europe-west1-docker.pkg.dev/dev-archivist/archivist/archivist@{DIGEST}"
     ) in c
     assert "buildx build" not in c
