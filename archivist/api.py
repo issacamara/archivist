@@ -205,6 +205,7 @@ def create_app(
     embedding_model: str | None = None,
     embedding_dims: int = EMBEDDING_DIMS,
     build: str | None = None,
+    entry_store=None,
 ) -> FastAPI:
     """`store` defaults to the CORPUS_BUCKET GCS bucket; the index loads once at
     startup (lifespan, off the event loop) and is never reloaded: a new index takes
@@ -236,6 +237,10 @@ def create_app(
     app.state.cap = DailyCap(settings.ask_daily_limit)
     # app.state.index.retriever.top_k(query_vector, k) serves the ask service.
     app.state.index = IndexState()
+
+    from archivist.entries import install  # late: entries imports this module
+
+    install(app, entry_store, os.environ.get("GOOGLE_CLOUD_PROJECT"))
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(request: Request):

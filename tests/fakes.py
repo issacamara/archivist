@@ -74,3 +74,36 @@ class FakeStore:
 
     def delete(self, name):
         del self.objects[name]
+
+
+class FakeEntryStore:
+    """In-memory archivist.entries.EntryStore; `fail` makes every call raise."""
+
+    def __init__(self):
+        self.docs, self.fail = {}, None
+
+    def _check(self):
+        if self.fail:
+            raise self.fail
+
+    def create(self, entry_id, doc):
+        self._check()
+        assert entry_id not in self.docs
+        self.docs[entry_id] = dict(doc)
+
+    def list(self, limit):
+        self._check()
+        rows = [{**d, "id": i} for i, d in self.docs.items()]
+        rows.sort(key=lambda d: (d["created_at"], d["id"]), reverse=True)
+        return rows[:limit]
+
+    def update(self, entry_id, fields):
+        self._check()
+        if entry_id not in self.docs:
+            return None
+        self.docs[entry_id].update(fields)
+        return {**self.docs[entry_id], "id": entry_id}
+
+    def delete(self, entry_id):
+        self._check()
+        return self.docs.pop(entry_id, None) is not None
