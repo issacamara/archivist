@@ -142,24 +142,10 @@
       "id": "dev_sm",
       "type": "security",
       "label": "Secret Manager",
-      "sublabel": "gemini-api-key",
+      "sublabel": "Gemini key, OAuth secret",
       "pos": [
         800,
         150
-      ],
-      "size": [
-        150,
-        56
-      ]
-    },
-    {
-      "id": "dev_vai",
-      "type": "cloud",
-      "label": "Vertex AI",
-      "sublabel": "fallback, caching off",
-      "pos": [
-        800,
-        240
       ],
       "size": [
         150,
@@ -273,7 +259,7 @@
       "sublabel": "entries, PITR off",
       "pos": [
         800,
-        500
+        642
       ],
       "size": [
         150,
@@ -284,24 +270,10 @@
       "id": "prod_sm",
       "type": "security",
       "label": "Secret Manager",
-      "sublabel": "gemini-api-key",
+      "sublabel": "Gemini key, OAuth secret",
       "pos": [
         800,
-        590
-      ],
-      "size": [
-        150,
-        56
-      ]
-    },
-    {
-      "id": "prod_vai",
-      "type": "cloud",
-      "label": "Vertex AI",
-      "sublabel": "fallback, caching off",
-      "pos": [
-        800,
-        680
+        716
       ],
       "size": [
         150,
@@ -315,7 +287,7 @@
       "sublabel": "real book + index",
       "pos": [
         800,
-        772
+        790
       ],
       "size": [
         150,
@@ -325,8 +297,8 @@
     {
       "id": "gemini",
       "type": "external",
-      "label": "Gemini API",
-      "sublabel": "free tier, tried first",
+      "label": "Gemini API (free)",
+      "sublabel": "primary + fallback + embed",
       "pos": [
         1030,
         420
@@ -335,7 +307,7 @@
         160,
         60
       ],
-      "tag": "API key"
+      "tag": "unbilled key project"
     }
   ],
   "boundaries": [
@@ -360,7 +332,6 @@
         "dev_job",
         "dev_fs",
         "dev_sm",
-        "dev_vai",
         "dev_gcs"
       ],
       "pad": 18
@@ -376,7 +347,6 @@
         "prod_job",
         "prod_fs",
         "prod_sm",
-        "prod_vai",
         "prod_gcs"
       ],
       "pad": 18
@@ -424,13 +394,6 @@
       "from": "dev_run",
       "to": "dev_sm",
       "variant": "dashed"
-    },
-    {
-      "id": "dev-run-vai",
-      "from": "dev_run",
-      "to": "dev_vai",
-      "variant": "dashed",
-      "label": "fallback"
     },
     {
       "id": "dev-run-gcs",
@@ -504,13 +467,6 @@
       "variant": "dashed"
     },
     {
-      "id": "prod-run-vai",
-      "from": "prod_run",
-      "to": "prod_vai",
-      "variant": "dashed",
-      "label": "fallback"
-    },
-    {
       "id": "prod-run-gcs",
       "from": "prod_run",
       "to": "prod_gcs",
@@ -536,14 +492,14 @@
       "id": "dev-run-gemini",
       "from": "dev_run",
       "to": "gemini",
-      "label": "first",
+      "label": "primary, fallback",
       "variant": "dashed"
     },
     {
       "id": "prod-run-gemini",
       "from": "prod_run",
       "to": "gemini",
-      "label": "first",
+      "label": "primary, fallback",
       "variant": "dashed"
     }
   ],
@@ -561,17 +517,17 @@
       "dot": "rose",
       "title": "Access, verify, roll back",
       "items": [
-        "IAP: owner Google account and deployer SA only; invoker is the IAP agent",
-        "Candidate revision gets no traffic until the IAP smoke test passes",
-        "Rollback: traffic to previous revision; index pointer back"
+        "IAP with owner-created OAuth client: owner account and deployer SA only",
+        "Invoker is the IAP service agent; no allUsers",
+        "Candidate gets no traffic until the IAP smoke test passes; rollback by traffic"
       ]
     },
     {
       "dot": "emerald",
       "title": "Owner steps and cost",
       "items": [
-        "Bootstrap: state, WIF, SAs, 5 EUR budget, Vertex caching off",
-        "Gemini key from an unbilled AI Studio project into Secret Manager",
+        "Bootstrap: state, WIF, SAs, 5 EUR budget; External consent screen + OAuth client",
+        "Free Gemini API only (EEA clause risk accepted); busy when both quotas are out",
         "Upload PDF, name the edition, run ingest; entries have no PITR"
       ]
     }

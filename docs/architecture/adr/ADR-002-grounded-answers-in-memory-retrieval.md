@@ -11,13 +11,13 @@
 
 Approved inputs: BRD head `2279e1a76d9865d63e6d0b399831ed41c72191be`, UX head `23941092783f85e1b4f32ed6db7dcdf6f9842b73`, target gcp with Terraform.
 
-Answers must come only from the owner's PDF with chapter, section heading and page (BR-002, BR-007), never present unstated advice as DAMA guidance (BR-013), separate supported from open (BR-005) and allow one clarification in Scenario mode (BR-004). The corpus is one book of roughly 600 pages, about 3000 chunks. The owner chose printed page labels for citations and names the edition at upload (BR-014). Which model provider answers is decided in ADR-007.
+Answers must come only from the owner's PDF with chapter, section heading and page (BR-002, BR-007), never present unstated advice as DAMA guidance (BR-013), separate supported from open (BR-005) and allow one clarification in Scenario mode (BR-004). The corpus is one book of roughly 600 pages, about 3000 chunks. The owner chose printed page labels for citations and names the edition at upload (BR-014). Which models answer is decided in ADR-007 (free Gemini API, primary and fallback, one embedding model).
 
 ## Decision
 
-- Ingest: pypdf reads the outline (chapter, section) and the PDF's printed page labels; a PDF without page labels fails ingest with a clear message rather than citing physical page numbers. Text is chunked within sections (about 500 tokens, small overlap), embedded by one provider for the whole index (ADR-007), and written as a versioned index to the private corpus bucket with a manifest (edition and printing named by the owner, PDF sha256, embedding model, provider, parity result).
-- Serve: the API loads the current index into memory at startup and does cosine top-k (k about 8) in numpy. The model receives only the retrieved passages and returns structured JSON: status, answer, supported/open/no_rule, not_from_book, and cited chunk IDs. The response schema is built per request so `clarify` is offered only on the first Scenario call; the same schema is sent to both providers.
-- The server, not the model, builds citations: only retrieved chunk IDs are accepted and mapped to index metadata; an answer with no valid ID becomes `no_passage`. This holds whichever provider answered.
+- Ingest: pypdf reads the outline (chapter, section) and the PDF's printed page labels; a PDF without page labels fails ingest with a clear message rather than citing physical page numbers. Text is chunked within sections (about 500 tokens, small overlap), embedded with the single embedding model (ADR-007), and written as a versioned index to the private corpus bucket with a manifest (edition and printing named by the owner, PDF sha256, embedding model).
+- Serve: the API loads the current index into memory at startup and does cosine top-k (k about 8) in numpy. The model receives only the retrieved passages and returns structured JSON: status, answer, supported/open/no_rule, not_from_book, and cited chunk IDs. The response schema is built per request so `clarify` is offered only on the first Scenario call; the same schema is sent to the primary and the fallback model.
+- The server, not the model, builds citations: only retrieved chunk IDs are accepted and mapped to index metadata; an answer with no valid ID becomes `no_passage`. This holds whichever model answered.
 
 ## Alternatives and consequences
 

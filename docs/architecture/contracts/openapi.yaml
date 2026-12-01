@@ -29,7 +29,7 @@ components:
       properties:
         error:
           type: string
-          enum: [validation, unauthorized, forbidden, not_found, daily_limit, model_failure, not_ready]
+          enum: [validation, unauthorized, forbidden, not_found, daily_limit, busy, not_ready]
         message: {type: string}
     Citation:
       type: object
@@ -75,13 +75,13 @@ components:
         no_rule: {type: boolean, description: True when the book gives no sequence or selection rule (BR-005)}
         not_from_book: {type: string, description: Content not stated by the book; never cited (BR-013)}
         clarification_question: {type: string, description: clarify only}
-        provider:
+        model:
           type: string
-          enum: [gemini_api, vertex]
-          description: Which model provider produced the result (ADR-007); evidence only, not answer content
+          enum: [primary, fallback]
+          description: Which free Gemini API model produced the result (ADR-007); evidence only, not answer content
         citations:
           type: array
-          description: At least one for answered_*; empty otherwise; built by the server for either provider
+          description: At least one for answered_*; empty otherwise; built by the server for either model
           items: {$ref: '#/components/schemas/Citation'}
     EntryCreate:
       type: object
@@ -160,11 +160,15 @@ paths:
         '429':
           description: Daily ask limit reached
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
-        '502':
-          description: Both providers failed or timed out (Gemini API, then Vertex AI)
-          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
         '503':
-          description: Index not loaded
+          description: >-
+            error=busy when both free generation models (primary, fallback) or the
+            embedding model are out of quota or failing; the UI says "busy, try
+            later" and offers Retry. error=not_ready when the index is not loaded.
+          headers:
+            Retry-After:
+              description: Seconds until a retry is sensible (busy only)
+              schema: {type: integer, minimum: 1}
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/entries:
     get:

@@ -15,17 +15,21 @@ The BRD recorded a private link with no sign-in (BR-015) and flagged the conflic
 
 ## Decision
 
-- Native IAP on the Cloud Run service (`iap_enabled = true` on `google_cloud_run_v2_service`), no load balancer. It meets the need: one service, one region, Google sign-in, per-user access. A load balancer would add a forwarding rule (roughly 18 USD a month) and more resources for nothing this app needs.
-- `roles/iap.httpsResourceAccessor` on the service for `user:${var.owner_email}` (Terraform variable, never hard-coded) and for the environment's CI deployer service account (smoke test). `roles/run.invoker` only for the IAP service agent. No `allUsers` binding.
+Facts used (Cloud Run IAP documentation `run/docs/securing/identity-aware-proxy-cloud-run` and `iap/docs/custom-oauth-configuration`, checked by the coordinating agent on 2026-12-01): native Cloud Run IAP works for a project without an organisation and a personal @gmail.com account; it then needs a custom OAuth client and an External consent screen, because Google-managed OAuth clients serve only internal users of an organisation; Terraform cannot create the OAuth client in a project without an organisation; IAP cannot be enabled on both a load balancer and the service.
+
+- Native IAP on the Cloud Run service (`iap_enabled = true` on `google_cloud_run_v2_service`), no load balancer.
+- Owner bootstrap steps, once per project, holding `roles/iap.settingsAdmin` and `roles/oauthconfig.editor`: configure an External OAuth consent screen; create the IAP OAuth client in the console ("Auto generate credentials" is acceptable); add the client secret as a version of Secret Manager `iap-oauth-client-secret`; set the Terraform variable `iap_oauth_client_id`.
+- Terraform `google_iap_settings` points IAP at that client. The secret is passed through a write-only or ephemeral argument if the provider offers one for that field (checked at implementation); otherwise it is stored in Terraform state, protected by the private, versioned state bucket.
+- `google_iap_web_cloud_run_service_iam_member` grants `roles/iap.httpsResourceAccessor` to `user:${var.owner_email}` (Terraform variable, never hard-coded) and to the environment's CI deployer service account (smoke test). `roles/run.invoker` only for `service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com`. No `allUsers` binding.
 - The app checks `X-Goog-Authenticated-User-Email` against `ALLOWED_PRINCIPALS` from Terraform and returns 403 otherwise (guard against IAM misconfiguration). The API accepts only JSON and rejects foreign `Origin` headers (CSRF through the IAP session).
-- Bootstrap verifies native IAP for the owner's account type. If a custom OAuth client is required (likely for a personal Google account without an organisation), the owner creates the consent screen and client in the console; the client secret is set in IAP settings, never in Terraform state or the repo.
 
 ## Alternatives and consequences
 
-- Revocable secret link and cookie (previous proposal): no sign-in, but possession of the link is full access. Rejected by the owner.
-- External HTTPS load balancer with serverless NEG and IAP: needed only if native IAP cannot serve the owner's account; over the 5 EUR budget, so it needs an owner decision.
-- Consequences: RK-A is closed; only the owner and the CI deployer SA can reach the app. Access now depends on the owner's Google account security. The deployer SA can call the API so the smoke test runs; that is the one non-owner principal.
+- Revocable secret link and cookie (earlier proposal): no sign-in, but possession of the link is full access. Rejected by the owner.
+- External HTTPS load balancer with serverless NEG and IAP: not needed, since native IAP supports the owner's account; it would add a forwarding rule cost. Rejected.
+- Google-managed OAuth client: works only for internal users of an organisation. Not applicable.
+- Consequences: RK-A is closed; only the owner and the CI deployer SA can reach the app. Access depends on the owner's Google account security. The OAuth client is a manual console artefact outside Terraform; losing it means recreating it and updating the secret and variable. The client secret may sit in Terraform state. IAP pricing was not checked (SAD open question).
 
 ## Verification and approval
 
-Verified as listed in the SAD test strategy. Applicable decision: the human architecture decision on the architecture PR head.
+Verified as listed in the SAD test strategy (unauthenticated redirect to Google sign-in, second account refused, IAM shows only the IAP service agent as invoker). Applicable decision: the human architecture decision on the architecture PR head.

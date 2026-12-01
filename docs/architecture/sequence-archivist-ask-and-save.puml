@@ -1,5 +1,5 @@
 @startuml sequence-archivist-ask-and-save
-title Archivist: IAP access, ask with one clarification and provider fallback, save, edit, delete (ADR-002, ADR-004, ADR-007)
+title Archivist: IAP access, ask with one clarification and model fallback, save, edit, delete (ADR-002, ADR-004, ADR-007)
 actor Owner
 participant "IAP" as IAP
 participant "Web UI (React)" as UI
@@ -7,8 +7,7 @@ participant "API" as API
 participant "Answer service" as ANS
 participant "Index (memory)" as IDX
 participant "Model client" as MOD
-participant "Gemini API (free)" as GAPI
-participant "Vertex AI (paid)" as VAI
+participant "Gemini API (free tier)" as GAPI
 database "Firestore" as FS
 
 == Access (ADR-004) ==
@@ -29,12 +28,12 @@ Owner -> UI : question, mode=scenario
 UI -> API : POST /api/ask
 API -> API : validate, check daily cap
 API -> ANS : ask(request)
-ANS -> MOD : embed question (index's provider, cross-provider only if parity passed)
+ANS -> MOD : embed question (same embedding model as the index)
 ANS -> IDX : top_k
 ANS -> MOD : generate (schema allows clarify)
-MOD -> GAPI : generate
-alt 429 / quota / 5xx / timeout
-  MOD -> VAI : same request, same schema
+MOD -> GAPI : generate with primary model
+alt 429 / quota / 5xx / timeout / malformed
+  MOD -> GAPI : same request, same schema, fallback model
 end
 MOD --> ANS : status=clarify
 ANS --> API : clarify + question
@@ -43,7 +42,7 @@ Owner -> UI : one reply
 UI -> API : POST /api/ask {clarification}
 API -> ANS : ask(request)
 ANS -> MOD : embed, top_k, generate (schema without clarify)
-MOD --> ANS : status, text, chunk_ids, provider
+MOD --> ANS : status, text, chunk_ids, model used
 ANS -> IDX : resolve(chunk_ids within retrieved set)
 alt answered and >= 1 valid citation
   ANS --> API : answered_full / answered_partial + citations
@@ -53,8 +52,8 @@ else out_of_scope / no_passage
   ANS --> API : notice only
 end
 API --> UI : 200 AskResult (nothing stored, nothing logged)
-alt both providers fail
-  API --> UI : 502; UI shows Error with Retry, question kept
+alt both models (or embedding) unavailable
+  API --> UI : 503 busy + Retry-After; UI shows "busy, try later" with Retry, question kept
 end
 
 == Save, edit, delete (BR-006) ==

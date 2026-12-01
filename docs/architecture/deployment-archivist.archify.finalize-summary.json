@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.json",
-    "sha256": "b27d7bb9e1f95592f0adde036a170b3c901e09905a3327548a4c4dcc74e7cf21",
-    "bytes": 10979
+    "sha256": "5f9d0426dacccee3b2d44aaf610a2a40a947850b6dc01d70749be6d508e2d34a",
+    "bytes": 10299
   },
   "artifact": {
     "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
-    "sha256": "a20d086893f131e80c9700b97bdc11732f959b50eb7bd5d9f0623d39294f3fc2",
-    "bytes": 796172
+    "sha256": "2df8fade6640257f5327456cd7a1d2a0071871f6f31507677031e56fb64ffd7d",
+    "bytes": 791677
   },
   "gates": {
     "validate": "pass",
@@ -45,87 +45,44 @@
     "eventKey": "archify@sha256:2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
   },
   "visualReview": "not-requested",
-  "durationMs": 2771,
+  "durationMs": 3466,
   "visualReviewRecommendation": {
     "action": "inspect-route-readability",
     "signals": {
-      "resolvedCrossovers": 1,
-      "routesOverSuggestedBends": 3
+      "resolvedCrossovers": 1
     },
     "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
     "affectedRoutes": {
       "crossings": [
         {
           "left": {
-            "id": "prod-run-fs",
+            "id": "prod-run-sm",
             "from": "prod_run",
-            "to": "prod_fs",
+            "to": "prod_sm",
             "label": "",
             "collectionIndex": 15,
             "artifactIndex": 16
           },
           "right": {
-            "id": "owner-https",
-            "from": "owner",
-            "to": "prod_run",
-            "label": "HTTPS via IAP",
-            "collectionIndex": 20,
-            "artifactIndex": 21
+            "id": "prod-run-gcs",
+            "from": "prod_run",
+            "to": "prod_gcs",
+            "label": "",
+            "collectionIndex": 16,
+            "artifactIndex": 17
           },
           "point": [
-            645,
-            581.0000000000001
+            765,
+            691
           ],
           "sharedNode": "prod_run"
         }
       ],
-      "detours": [
-        {
-          "relationship": {
-            "id": "prod-run-fs",
-            "from": "prod_run",
-            "to": "prod_fs",
-            "label": "",
-            "collectionIndex": 15,
-            "artifactIndex": 16
-          },
-          "bends": 3,
-          "stretch": 1
-        },
-        {
-          "relationship": {
-            "id": "prod-run-vai",
-            "from": "prod_run",
-            "to": "prod_vai",
-            "label": "fallback",
-            "collectionIndex": 17,
-            "artifactIndex": 18
-          },
-          "bends": 3,
-          "stretch": 1.302
-        },
-        {
-          "relationship": {
-            "id": "dev-run-gemini",
-            "from": "dev_run",
-            "to": "gemini",
-            "label": "first",
-            "collectionIndex": 21,
-            "artifactIndex": 22
-          },
-          "bends": 3,
-          "stretch": 1.26
-        }
-      ],
+      "detours": [],
       "truncated": false
     },
     "hints": [
-      "dev_run has 5 relationships facing its right side, which fits 4 ports: make that side at least 88px, or move some of those neighbours so they face another side of dev_run.",
-      "prod_run has 5 relationships facing its right side, which fits 4 ports: make that side at least 88px, or move some of those neighbours so they face another side of prod_run.",
-      "prod_run → prod_fs and owner → prod_run cross next to prod_run: move node prod_fs or owner so the two reach prod_run from different sides (for example one level with it, one directly above or below it).",
-      "prod_run → prod_fs needs 3 bends: move node prod_run or prod_fs so they share a row or column with matching centers, or sit diagonally with a clear corner.",
-      "prod_run → prod_vai needs 3 bends: move node prod_run or prod_vai so they share a row or column with matching centers, or sit diagonally with a clear corner.",
-      "dev_run → gemini needs 3 bends: move node dev_run or gemini so they share a row or column with matching centers, or sit diagonally with a clear corner."
+      "prod_run → prod_sm and prod_run → prod_gcs cross next to prod_run: move node prod_sm or prod_gcs so the two reach prod_run from different sides (for example one level with it, one directly above or below it)."
     ],
     "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
   }
