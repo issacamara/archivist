@@ -204,3 +204,36 @@ def test_ac3_startup_under_10s_with_fixture_and_realistic_size():
     assert time.perf_counter() - t < 10
     assert c.app.state.index.retriever.matrix.dtype == np.float32
     json.dumps(c.get("/healthz").json())
+
+
+def test_duplicate_chunk_ids_rejected():
+    s = make_store([unit(0), unit(1)])
+    ver = ix.current_version(s)
+    key = f"index/{ver}/chunks.jsonl"
+    first = s.objects[key].splitlines()[0]
+    s.objects[key] = first + b"\n" + first
+    with pytest.raises(ix.IndexLoadError, match="duplicate"):
+        ix.load_index(s)
+    with client(s) as c:
+        assert c.get("/healthz").json()["reason"] == "invalid_index"
+
+
+def test_get_and_get_many_by_id():
+    r = retriever([unit(0), unit(1), unit(2)])
+    assert r.get("c00001").section == "S1" and r.get("nope") is None
+    assert [p.id for p in r.get_many(["c00002", "zzz", "c00000"])] == [
+        "c00002",
+        "c00000",
+    ]
+    assert r.get_many([]) == []
+
+
+def test_overflowing_norms_rejected():
+    r = retriever([unit(0)])
+    with pytest.raises(ValueError):
+        r.top_k([1e38, 1e38, 0, 0], 1)
+    with pytest.raises(ix.IndexLoadError):
+        retriever([[1e38, 1e38, 0, 0]])
+    s = make_store([[1e38, 1e38, 0, 0]])
+    with client(s) as c:
+        assert c.get("/healthz").json()["reason"] == "invalid_index"

@@ -14,6 +14,9 @@ EMBEDDING_MODEL_ID and dims; vectors are L2-normalised (cosine = dot product);
 documents use task "document" (RETRIEVAL_DOCUMENT), questions task "query"
 (RETRIEVAL_QUERY). The loader rejects chunks whose vector length differs from
 embedding_dims; the caller compares the model and dims with its configuration.
+Runtime notes: EMBEDDING_DIMS is a code constant (768); EMBEDDING_MODEL_ID must be set
+(unset fails closed: /healthz 503 embedding_mismatch). The app loads the index once at
+startup and never reloads it.
 Page labels (page_start, page_end) are the PDF's printed labels ("iv", "12"), never
 physical page numbers. Embeddings are rounded to 5 decimals.
 """
@@ -150,6 +153,8 @@ def load_index(
         ) from None
     if any(len(c.embedding) != manifest.embedding_dims for c in chunks):
         raise IndexLoadError(f"index {version} has vectors of the wrong length")
+    if len({c.id for c in chunks}) != len(chunks):
+        raise IndexLoadError(f"index {version} has duplicate chunk ids")
     if len(chunks) != manifest.chunk_count:
         raise IndexLoadError(f"index {version} chunk count does not match its manifest")
     return Index(version, manifest, chunks)
@@ -172,20 +177,30 @@ class Retriever:
     def __init__(self, index: Index):
         m = np.asarray([c.embedding for c in index.chunks], dtype=np.float32)
         m = m.reshape(len(index.chunks), index.embedding_dims)
-        if not np.isfinite(m).all():
-            raise IndexLoadError(f"index {index.version} has non-finite vectors")
         norms = np.linalg.norm(m, axis=1, keepdims=True)
+        # a finite row can still overflow float32 when squared (norm = inf)
+        if not np.isfinite(m).all() or not np.isfinite(norms).all():
+            raise IndexLoadError(f"index {index.version} has non-finite vectors")
         # shortcut: stored vectors are ~unit (5-decimal rounding); renormalise so scores
         # are exact cosines. Zero rows stay zero and score 0.
         self.matrix = np.divide(m, norms, out=np.zeros_like(m), where=norms > 0)
         self.passages = [
             Passage(**c.model_dump(exclude={"embedding"})) for c in index.chunks
         ]
+        self._by_id = {p.id: p for p in self.passages}
         self.version, self.manifest = index.version, index.manifest
         self.dims = index.embedding_dims
 
     def __len__(self) -> int:
         return len(self.passages)
+
+    def get(self, chunk_id: str) -> Passage | None:
+        """The passage with this id (citation ids resolve here), or None."""
+        return self._by_id.get(chunk_id)
+
+    def get_many(self, ids: list[str]) -> list[Passage]:
+        """Passages for the known ids, in the given order; unknown ids are skipped."""
+        return [p for i in ids if (p := self._by_id.get(i))]
 
     def top_k(self, query: list[float], k: int) -> list[Hit]:
         """The k most similar passages, best first; ties keep index order.
@@ -198,7 +213,8 @@ class Retriever:
             raise ValueError(f"query has {q.size} dims, index has {self.dims}")
         if k < 0:
             raise ValueError("k must be >= 0")
-        if not np.isfinite(q).all() or not (n := float(np.linalg.norm(q))) > 0:
+        # the norm check also catches finite values that overflow float32 when squared
+        if not np.isfinite(q).all() or not 0 < (n := float(np.linalg.norm(q))) < np.inf:
             raise ValueError("query vector must be finite and non-zero")
         scores = self.matrix @ (q / n)
         order = np.argsort(-scores, kind="stable")[:k]

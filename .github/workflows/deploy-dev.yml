@@ -131,6 +131,7 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           repo="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/archivist/archivist"
           docker buildx build --push --provenance=false \
+            --build-arg "BUILD_SHA=${GITHUB_SHA}" \
             --tag "${repo}:sha-${GITHUB_SHA}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --metadata-file "$RUNNER_TEMP/build.json" .
