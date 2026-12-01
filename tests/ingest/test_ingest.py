@@ -231,3 +231,124 @@ def test_gcs_store_roundtrip_with_fake_bucket():
     assert s.get("a/x") == b"1" and s.list("a/") == ["a/x"]
     s.delete("a/x")
     assert s.list("a/") == []
+
+
+# ---- QA follow-ups F1-F8 ----
+
+
+def test_f2_pages_before_first_label_range_are_not_cited_as_page_1():
+    store = store_with(build(label_from=1, extra=13))  # 1 of 20 pages unlabelled
+    idx = ix.load_index(store, go(store))
+    assert not any("pg0 " in c.text + " " for c in idx.chunks)
+    assert all(c.page_start != "1" or "pg2" in c.text for c in idx.chunks)
+    assert idx.manifest.page_label_coverage == 0.95
+
+
+def test_f2_too_many_unlabelled_pages_fails_naming_physical_pages():
+    store = store_with(build(label_from=1))  # 1 of 7 > 10%
+    with pytest.raises(ing.IngestError, match=r"first physical pages: 1\)"):
+        go(store)
+    assert store.puts == []
+
+
+def test_f2_unlabelled_pages_are_logged_via_coverage(caplog):
+    store = store_with(build(label_from=1, extra=13))
+    with caplog.at_level(logging.INFO, logger="archivist.ingest"):
+        go(store)
+    assert "page_label_coverage=95.0%" in caplog.text
+
+
+def test_f3_prune_ignores_foreign_folders():
+    store = store_with(build())
+    clock = FakeClock()
+    store.put("index/old-backup/chunks.jsonl", b"x")
+    store.put("index/nodash/x", b"x")
+    versions = []
+    for i in range(4):
+        clock.advance(60)
+        versions.append(go(store, clock=clock, edition=f"ed{i}"))
+    present = {n.split("/")[1] for n in store.list("index/") if n.count("/") >= 2}
+    assert present == set(versions[-3:]) | {"old-backup", "nodash"}
+
+
+def test_f4_entries_sharing_a_page_keep_both_titles():
+    ex = ing.extract(build(same_page=True))
+    assert ex.merged == 2  # Chapter One+1.1 on p.2, 1.2+1.3 on p.3
+    s = {x.section: x.chapter for x in ex.sections}
+    assert s["1.2 Beta / 1.3 Delta"] == "Chapter One"
+    assert s["1.1 Alpha"] == "Chapter One"  # chapter heading not repeated in section
+
+
+def test_f4_merged_count_is_logged(caplog):
+    store = store_with(build(same_page=True))
+    with caplog.at_level(logging.INFO, logger="archivist.ingest"):
+        go(store)
+    assert "merged_outline_entries=" in caplog.text
+    assert "text_page_coverage=100.0%" in caplog.text
+
+
+def test_f5_busy_wall_clock_cap_and_honest_message():
+    clock = FakeClock()
+    from archivist.models import ModelFailure
+
+    client, _ = make_client({EMBED: [ModelFailure("quota")]}, clock)
+    store = store_with(build())
+    with pytest.raises(ing.IngestError) as e:
+        go(store, client=client, clock=clock)
+    assert "nothing was embedded" in str(e.value)
+    assert "progress is saved" not in str(e.value)
+    assert (clock() - FakeClock()()).total_seconds() <= ing.BUSY_MAX_ELAPSED_S
+
+
+def test_f6_non_finite_embeddings_rejected_before_any_write(monkeypatch):
+    store = store_with(build())
+    client, _ = make_client()
+    monkeypatch.setattr(
+        client, "embed", lambda texts, **k: [[float("nan"), 1.0] for _ in texts]
+    )
+    with pytest.raises(ing.IngestError, match="non-finite"):
+        go(store, client=client)
+    assert ix.CURRENT not in store.objects
+    assert not any(n.startswith("index/") for n in store.objects)
+
+
+def test_f1_length_mismatch_rejected(monkeypatch):
+    store = store_with(build())
+    client, _ = make_client()
+    vecs = iter([[1.0, 0.0]] + [[1.0, 0.0, 0.0]] * 10)
+    monkeypatch.setattr(client, "embed", lambda texts, **k: [next(vecs) for _ in texts])
+    with pytest.raises(ing.IngestError, match="inconsistent"):
+        go(store, client=client)
+
+
+def test_f1_manifest_dims_from_vectors_and_loader_checks_length():
+    store = store_with(build())
+    idx = ix.load_index(store, go(store))
+    assert idx.embedding_dims == 2 and idx.embedding_model == EMBED
+    v = idx.version
+    store.put(
+        f"index/{v}/manifest.json",
+        idx.manifest.model_copy(update={"embedding_dims": 3})
+        .model_dump_json()
+        .encode(),
+    )
+    with pytest.raises(ix.IndexLoadError, match="wrong length"):
+        ix.load_index(store)
+
+
+def test_f1_ingest_embeds_documents_at_shared_dims_normalised():
+    from archivist.models import EMBEDDING_DIMS
+
+    client, tr = make_client()
+    store = store_with(build())
+    idx = ix.load_index(store, go(store, client=client))
+    assert set(tr.embed_args) == {(EMBEDDING_DIMS, "document")}
+    norm = sum(x * x for x in idx.chunks[0].embedding) ** 0.5
+    assert abs(norm - 1) < 1e-4
+
+
+def test_f8_stale_work_is_cleaned_after_success():
+    store = store_with(build())
+    store.put("work/stale/00000.json", b"[]")
+    go(store)
+    assert store.list("work/") == []

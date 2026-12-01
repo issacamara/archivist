@@ -10,7 +10,9 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -28,7 +30,9 @@ CHUNK_WORDS = 350  # roughly 500 tokens
 CHUNK_OVERLAP = 40
 BUSY_BACKOFF_START_S = 5
 BUSY_BACKOFF_CAP_S = 300
-BUSY_MAX_TOTAL_WAIT_S = 3600  # total sleeping across the run, then give up
+BUSY_MAX_ELAPSED_S = 3000  # wall clock since start, below the 3600 s job timeout
+UNLABELLED_MAX = 0.10  # share of outline-covered pages that may lack a printed label
+VERSION_RE = re.compile(r"^[0-9a-f]{64}-\d{8}T\d{6}Z$")
 
 
 class IngestError(Exception):
@@ -47,7 +51,8 @@ class Section:
 class Extracted:
     sections: list[Section]
     texts: list[str]  # per physical page
-    labels: list[str]  # printed label per physical page
+    labels: list[str]  # printed label per physical page; "" = unlabelled
+    merged: int = 0  # outline entries that share a start page with another
 
 
 def extract(pdf: bytes) -> Extracted:
@@ -61,6 +66,10 @@ def extract(pdf: bytes) -> Extracted:
         if "/PageLabels" not in reader.root_object:
             raise IngestError("PDF has no printed page labels")
         labels = list(reader.page_labels)
+        # pypdf invents "1", "2", ... for pages before the first label range.
+        nums = reader.root_object["/PageLabels"].get("/Nums") or []
+        first_range = min((int(k) for k in nums[::2]), default=0)
+        labels[:first_range] = [""] * min(first_range, n)
         outline = reader.outline
         if not outline:
             raise IngestError("PDF has no outline (chapters and sections)")
@@ -92,18 +101,35 @@ def extract(pdf: bytes) -> Extracted:
     if not entries:
         raise IngestError("PDF outline has no usable page destinations")
     entries.sort(key=lambda e: e[2])  # stable: outline order within a page
+    # Entries sharing a start page become one section whose title joins them; a
+    # chapter title that equals the chapter of a later entry is not repeated.
+    groups: list[list[tuple[str, str, int]]] = []
+    for e in entries:
+        if groups and groups[-1][0][2] == e[2]:
+            groups[-1].append(e)
+        else:
+            groups.append([e])
     sections = []
-    for i, (chapter, title, first) in enumerate(entries):
-        nxt = entries[i + 1][2] if i + 1 < len(entries) else n
-        # shortcut: an entry that shares its start page with the next one owns no pages
-        # (e.g. a chapter heading on its first section's page); upgrade to sub-page
-        # splitting if a book needs it.
-        if nxt == first and i + 1 < len(entries):
-            continue
-        sections.append(Section(chapter, title, first, max(first, nxt - 1)))
-    if any(not labels[p].strip() for s in sections for p in range(s.first, s.last + 1)):
-        raise IngestError("PDF has pages in the outline without a printed page label")
-    return Extracted(sections, texts, labels)
+    for i, g in enumerate(groups):
+        first = g[0][2]
+        nxt = groups[i + 1][0][2] if i + 1 < len(groups) else n
+        chapters = list(dict.fromkeys(c for c, _, _ in g))
+        titles = list(dict.fromkeys(t for _, t, _ in g))
+        if len(titles) > 1:
+            titles = [t for t in titles if t not in chapters] or titles
+        sections.append(
+            Section(" / ".join(chapters), " / ".join(titles), first, nxt - 1)
+        )
+    covered = [p for s in sections for p in range(s.first, s.last + 1)]
+    missing = [p for p in covered if not labels[p].strip()]
+    if len(missing) == len(covered) or len(missing) > UNLABELLED_MAX * len(covered):
+        raise IngestError(
+            f"{len(missing)} of {len(covered)} outline pages have no printed page"
+            " label (first physical pages: "
+            + ", ".join(str(p + 1) for p in missing[:5])
+            + ")"
+        )
+    return Extracted(sections, texts, labels, len(entries) - len(groups))
 
 
 def chunk(
@@ -111,7 +137,12 @@ def chunk(
 ) -> list[dict]:
     out = []
     for s in ex.sections:
-        toks = [(w, p) for p in range(s.first, s.last + 1) for w in ex.texts[p].split()]
+        toks = [  # unlabelled pages are never cited, so they are not chunked
+            (w, p)
+            for p in range(s.first, s.last + 1)
+            if ex.labels[p].strip()
+            for w in ex.texts[p].split()
+        ]
         step = words - overlap
         for i in range(0, len(toks), step):
             part = toks[i : i + words]
@@ -130,10 +161,14 @@ def chunk(
     return out
 
 
-def _coverage(ex: Extracted) -> tuple[float, float]:
+def _coverage(ex: Extracted) -> tuple[float, float, float]:
     n = len(ex.texts)
     covered = sum(s.last - s.first + 1 for s in ex.sections)
-    return covered / n, sum(1 for x in ex.labels if x.strip()) / n
+    return (
+        covered / n,
+        sum(1 for x in ex.labels if x.strip()) / n,
+        sum(1 for t in ex.texts if t.strip()) / n,
+    )
 
 
 def embed_with_resume(
@@ -142,16 +177,19 @@ def embed_with_resume(
     key: str,
     texts: list[str],
     sleep: Callable[[float], None] = time.sleep,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> list[list[float]]:
     """Embed per batch, persisting each batch so a rerun resumes; bounded Busy wait."""
     vectors: list[list[float]] = []
-    waited = 0
+    started = now()
+    saved_any = False
     backoff = BUSY_BACKOFF_START_S
     for b, i in enumerate(range(0, len(texts), EMBED_BATCH)):
         name = f"work/{key}/{b:05d}.json"
         saved = store.get(name)
         if saved is not None:
             vectors.extend(json.loads(saved))
+            saved_any = True
             continue
         while True:
             try:
@@ -159,28 +197,37 @@ def embed_with_resume(
                 break
             except Busy as busy:
                 wait = max(busy.retry_after, backoff)
-                if waited + wait > BUSY_MAX_TOTAL_WAIT_S:
+                waited = int((now() - started).total_seconds())
+                if waited + wait > BUSY_MAX_ELAPSED_S:
                     raise IngestError(
-                        f"embedding model stayed busy for {waited}s; progress is saved,"
-                        " rerun the job later to resume"
+                        f"embedding model stayed busy for {waited}s"
+                        + (
+                            "; progress is saved, rerun the job later to resume"
+                            if saved_any
+                            else "; nothing was embedded yet"
+                        )
                     ) from None
                 log.warning("embedding busy, waiting %ss", wait)
                 sleep(wait)
-                waited += wait
                 backoff = min(BUSY_BACKOFF_CAP_S, backoff * 2)
         store.put(name, json.dumps(got).encode())
         vectors.extend(got)
+        saved_any = True
     return vectors
 
 
 def prune(store: ix.Store, keep: int = ix.RETAIN_VERSIONS) -> list[str]:
-    """Delete all but the newest `keep` versions; the current one is always kept."""
+    """Delete all but the newest `keep` versions; the current one is always kept.
+
+    Only folders named <sha256>-<utc> count; anything else under index/ is ignored.
+    """
     names = store.list("index/")
-    versions = {n.split("/")[1] for n in names if n.count("/") >= 2}
+    folder = {n: n.split("/")[1] for n in names if n.count("/") >= 2}
+    versions = {v for v in folder.values() if VERSION_RE.match(v)}
     newest = sorted(versions, key=lambda v: v.rsplit("-", 1)[1], reverse=True)
     drop = set(newest[keep:]) - {ix.current_version(store)}
-    for n in names:
-        if n.count("/") >= 2 and n.split("/")[1] in drop:
+    for n, v in folder.items():
+        if v in drop:
             store.delete(n)
     return sorted(drop)
 
@@ -224,13 +271,15 @@ def run(
     chunks = chunk(ex)
     if not chunks:
         raise IngestError("PDF outline sections contain no text")
-    outline_cov, label_cov = _coverage(ex)
+    outline_cov, label_cov, text_cov = _coverage(ex)
     texts = [c["text"] for c in chunks]
     key = hashlib.sha256("\0".join([sha, model, *texts]).encode()).hexdigest()[:24]
-    vectors = embed_with_resume(store, client, key, texts, sleep)
+    vectors = embed_with_resume(store, client, key, texts, sleep, now)
     dims = {len(v) for v in vectors}
-    if len(vectors) != len(chunks) or len(dims) != 1:
-        raise IngestError("embedding results are inconsistent")
+    if len(vectors) != len(chunks) or len(dims) != 1 or 0 in dims:
+        raise IngestError("embedding results are inconsistent (count or length)")
+    if not all(math.isfinite(x) for v in vectors for x in v):
+        raise IngestError("embedding results contain non-finite values")
     manifest = ix.Manifest(
         schema_version=ix.SCHEMA_VERSION,
         edition=edition,
@@ -245,23 +294,27 @@ def run(
     )
     version = ix.version_name(manifest)
     lines = (
-        ix.Chunk(**c, embedding=[round(x, 6) for x in v]).model_dump_json()
+        ix.Chunk(**c, embedding=[round(x, 5) for x in v]).model_dump_json()
         for c, v in zip(chunks, vectors, strict=True)
     )
     store.put(f"index/{version}/chunks.jsonl", "\n".join(lines).encode())
     store.put(f"index/{version}/manifest.json", manifest.model_dump_json().encode())
     store.put(ix.CURRENT, version.encode())  # atomic flip, only after a full write
     dropped = prune(store)
-    for n in store.list(f"work/{key}/"):
+    for n in store.list("work/"):  # this run's and any stale progress; never index/
         store.delete(n)
     log.info(
         "ingest done: version=%s chunks=%d outline_coverage=%.1f%% "
-        "page_label_coverage=%.1f%% embedding_model=%s pruned=%d",
+        "page_label_coverage=%.1f%% text_page_coverage=%.1f%% "
+        "merged_outline_entries=%d embedding_model=%s embedding_dims=%d pruned=%d",
         version,
         manifest.chunk_count,
         outline_cov * 100,
         label_cov * 100,
+        text_cov * 100,
+        ex.merged,
         model,
+        manifest.embedding_dims,
         len(dropped),
     )
     return version

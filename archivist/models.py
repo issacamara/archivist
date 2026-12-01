@@ -31,6 +31,11 @@ TRANSIENT_BASE_S = (
 TRANSIENT_CAP_S = 60
 RETRY_AFTER_CAP_S = 300  # ADR-007: the UI says "try again in a few minutes"
 EMBED_BATCH = 100
+# Shared contract for index (ingest) and query (#15) embeddings: same model, same
+# output dimensionality, L2-normalised; documents and queries differ only in task.
+EMBEDDING_DIMS = 768
+EmbedTask = Literal["document", "query"]
+_TASK_TYPE = {"document": "RETRIEVAL_DOCUMENT", "query": "RETRIEVAL_QUERY"}
 
 Role = Literal["primary", "fallback"]
 FailureKind = Literal["rate", "quota", "server", "timeout", "malformed"]
@@ -66,7 +71,12 @@ class Transport(Protocol):
     ) -> str: ...
 
     def embed(
-        self, model: str, texts: list[str], timeout: float
+        self,
+        model: str,
+        texts: list[str],
+        timeout: float,
+        dims: int | None = None,
+        task: EmbedTask = "document",
     ) -> list[list[float]]: ...
 
 
@@ -106,7 +116,13 @@ class ModelClient:
             return Generated(role, data)
         raise Busy(self._retry_after(("primary", "fallback")))
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
+    def embed(
+        self,
+        texts: list[str],
+        task: EmbedTask = "document",
+        dims: int = EMBEDDING_DIMS,
+    ) -> list[list[float]]:
+        """L2-normalised vectors of `dims` values; pass task="query" for questions."""
         if not texts:
             return []
         if self._skipped("embedding"):
@@ -116,11 +132,11 @@ class ModelClient:
             for i in range(0, len(texts), EMBED_BATCH):
                 batch = texts[i : i + EMBED_BATCH]
                 vectors = self.transport.embed(
-                    self.embedding_model, batch, EMBED_TIMEOUT_S
+                    self.embedding_model, batch, EMBED_TIMEOUT_S, dims, task
                 )
                 if len(vectors) != len(batch) or not all(vectors):
                     raise ModelFailure("malformed")
-                out.extend(vectors)
+                out.extend(_normalise(v) for v in vectors)
         except ModelFailure as f:
             self._mark("embedding", f.kind)
             raise Busy(self._retry_after(("embedding",))) from None
@@ -166,6 +182,13 @@ class ModelClient:
         return max(1, min(RETRY_AFTER_CAP_S, math.ceil(wait)))
 
 
+def _normalise(v: list[float]) -> list[float]:
+    norm = math.sqrt(sum(x * x for x in v))
+    if not math.isfinite(norm) or norm == 0:
+        raise ModelFailure("malformed")
+    return [x / norm for x in v]
+
+
 def _parse(text: str | None, schema: type[BaseModel]) -> BaseModel:
     if not text or not text.strip():
         raise ModelFailure("malformed")
@@ -209,11 +232,20 @@ class GenaiTransport:
                 raise Rejected("blocked")
         return resp.text or ""
 
-    def embed(self, model: str, texts: list[str], timeout: float) -> list[list[float]]:
+    def embed(
+        self,
+        model: str,
+        texts: list[str],
+        timeout: float,
+        dims: int | None = None,
+        task: EmbedTask = "document",
+    ) -> list[list[float]]:
         from google.genai import types
 
         cfg = types.EmbedContentConfig(
-            http_options=types.HttpOptions(timeout=int(timeout * 1000))
+            task_type=_TASK_TYPE[task],
+            output_dimensionality=dims,
+            http_options=types.HttpOptions(timeout=int(timeout * 1000)),
         )
         try:
             resp = self.client.models.embed_content(

@@ -8,8 +8,14 @@ Layout in the corpus bucket (schema_version 1):
 
 <utc> is %Y%m%dT%H%M%SZ. A version is complete only when its manifest exists;
 `index/current` is written last, so a reader never sees a partial version.
+Embedding contract (also for #15 queries): the manifest's embedding_model and
+embedding_dims (768 by default, archivist.models.EMBEDDING_DIMS) must equal the runtime
+EMBEDDING_MODEL_ID and dims; vectors are L2-normalised (cosine = dot product);
+documents use task "document" (RETRIEVAL_DOCUMENT), questions task "query"
+(RETRIEVAL_QUERY). The loader rejects chunks whose vector length differs from
+embedding_dims; the caller compares the model and dims with its configuration.
 Page labels (page_start, page_end) are the PDF's printed labels ("iv", "12"), never
-physical page numbers. Embeddings are rounded to 6 decimals.
+physical page numbers. Embeddings are rounded to 5 decimals.
 """
 
 from __future__ import annotations
@@ -63,6 +69,14 @@ class Index:
     manifest: Manifest
     chunks: list[Chunk]
 
+    @property
+    def embedding_model(self) -> str:
+        return self.manifest.embedding_model
+
+    @property
+    def embedding_dims(self) -> int:
+        return self.manifest.embedding_dims
+
 
 class IndexLoadError(Exception):
     """The stored index is missing or does not match the schema."""
@@ -94,6 +108,8 @@ def load_index(store: Store, version: str | None = None) -> Index:
     if manifest.schema_version != SCHEMA_VERSION:
         raise IndexLoadError(f"unsupported index schema {manifest.schema_version}")
     chunks = [Chunk.model_validate(json.loads(ln)) for ln in raw.splitlines() if ln]
+    if any(len(c.embedding) != manifest.embedding_dims for c in chunks):
+        raise IndexLoadError(f"index {version} has vectors of the wrong length")
     if len(chunks) != manifest.chunk_count:
         raise IndexLoadError(f"index {version} chunk count does not match its manifest")
     return Index(version, manifest, chunks)

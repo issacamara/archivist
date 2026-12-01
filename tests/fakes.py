@@ -27,7 +27,8 @@ class FakeTransport:
     def generate(self, model, prompt, schema, timeout):
         return self._next("generate", model, timeout)
 
-    def embed(self, model, texts, timeout):
+    def embed(self, model, texts, timeout, dims=None, task="document"):
+        self.embed_args = getattr(self, "embed_args", []) + [(dims, task)]
         out = self._next("embed", model, timeout)
         return out if out != '{"text": "ok"}' else [[0.1, 0.2] for _ in texts]
 
