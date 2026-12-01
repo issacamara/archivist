@@ -9,6 +9,7 @@ on:
     paths:
       - 'infra/**'
       - '.github/workflows/terraform-plan.yml'
+      - '.github/scripts/terraform-plan.sh'
 
 permissions:
   contents: read
@@ -68,7 +69,10 @@ jobs:
         id: cfg
         run: |
           set -euo pipefail
-          mkdir -p out
+          # Outside the workspace: actions/checkout empties the workspace, so output must not live there.
+          OUT_DIR="$RUNNER_TEMP/out"
+          echo "OUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$OUT_DIR"
           missing=""
           [ -n "$WIF_PROVIDER" ] || missing="$missing ${TF_PREFIX}_GCP_WIF_PROVIDER"
           [ -n "$PLANNER_SA" ] || missing="$missing ${TF_PREFIX}_GCP_PLANNER_SA"
@@ -78,25 +82,28 @@ jobs:
             msg="SKIPPED: no plan was produced for ${TF_ENV}. Repository variables not set:${missing}. The owner has not applied infra/bootstrap or has not recorded its outputs yet (README, Terraform plan workflow)."
             echo "::warning title=Terraform plan skipped (${TF_ENV})::$msg"
             echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-            printf '### Terraform plan: %s\n\n> **%s**\n' "$TF_ENV" "$msg" > "out/plan-${TF_ENV}.md"
+            printf '### Terraform plan: %s\n\n> **%s**\n' "$TF_ENV" "$msg" > "$OUT_DIR/plan-${TF_ENV}.md"
             echo "configured=false" >> "$GITHUB_OUTPUT"
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.cfg.outputs.configured == 'true'
         with:
           persist-credentials: false
 
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         if: steps.cfg.outputs.configured == 'true'
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.PLANNER_SA }}
           create_credentials_file: true
 
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - id: tf
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         if: steps.cfg.outputs.configured == 'true'
         with:
           terraform_wrapper: false
@@ -104,104 +111,30 @@ jobs:
       - name: Plan infra/app
         id: plan
         if: steps.cfg.outputs.configured == 'true'
-        working-directory: infra/app
+        run: bash .github/scripts/terraform-plan.sh run
+
+      # A failure before the plan result (checkout, auth, setup, init) still gets a sticky comment.
+      - name: Write failure notice
+        if: failure()
+        env:
+          STEP_OUTCOMES: >-
+            checkout=${{ steps.checkout.outcome }} auth=${{ steps.auth.outcome }}
+            setup-terraform=${{ steps.tf.outcome }} plan=${{ steps.plan.outcome }}
         run: |
           set -euo pipefail
-
-          # The planner SA has roles/viewer only and must not read Secret Manager data (carry-over from #9 QA).
-          # secrets_ready and iap_oauth_client_id are therefore forced off so no secret version data source is
-          # evaluated. Extra non-secret overrides (for example model ids) come from <ENV>_TF_EXTRA_VARS (JSON object).
-          extra="${EXTRA_VARS:-}"
-          [ -n "$extra" ] || extra='{}'
-          jq -n --argjson extra "$extra" --arg p "$PROJECT_ID" --arg e "$TF_ENV" --arg o "$OWNER_EMAIL" \
-            '$extra + {project_id: $p, environment: $e, owner_email: $o, secrets_ready: false, iap_oauth_client_id: ""}' \
-            > "$RUNNER_TEMP/plan.tfvars.json"
-
-          redact() {
-            sed -E \
-              -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/s/.*/[REDACTED PRIVATE KEY]/' \
-              -e 's/AIza[0-9A-Za-z_-]{30,}/[REDACTED]/g' \
-              -e 's/GOCSPX-[0-9A-Za-z_-]+/[REDACTED]/g' \
-              -e 's/ya29\.[0-9A-Za-z_.-]+/[REDACTED]/g' \
-              -e 's/((secret|password|passwd|token|private_key|api_key|client_secret)[A-Za-z_]*"?[[:space:]]*[:=][[:space:]]*).*/\1[REDACTED]/I'
-          }
-
-          terraform init -backend-config="env/${TF_ENV}.backend.hcl" -input=false
-
-          set +e
-          # Speculative: no state lock, so a plan can never block or race an apply (ADR-005).
-          terraform plan -lock=false -input=false -no-color -out="$RUNNER_TEMP/tfplan" \
-            -var-file="$RUNNER_TEMP/plan.tfvars.json" > "$RUNNER_TEMP/plan.raw" 2>&1
-          rc=$?
-          set -e
-
-          out="$GITHUB_WORKSPACE/out/plan-${TF_ENV}.md"
-          limit=40000
-          if [ "$rc" -ne 0 ]; then
-            redact < "$RUNNER_TEMP/plan.raw" | tail -c "$limit" > "$RUNNER_TEMP/plan.txt"
-            {
-              printf '### Terraform plan: %s\n\n> **FAILED** (exit %s). The check fails until the plan succeeds.\n\n' "$TF_ENV" "$rc"
-              printf '<details open><summary>Error output (redacted, last %s characters)</summary>\n\n```text\n' "$limit"
-              cat "$RUNNER_TEMP/plan.txt"
-              printf '\n```\n</details>\n'
-            } > "$out"
-            echo "::group::terraform plan output (redacted)"; cat "$RUNNER_TEMP/plan.txt"; echo "::endgroup::"
-            exit "$rc"
+          if [ -f .github/scripts/terraform-plan.sh ]; then
+            bash .github/scripts/terraform-plan.sh notice
+          else
+            mkdir -p "$OUT_DIR"
+            printf '### Terraform plan: %s\n\n> **FAILED before a plan was produced** (repository checkout unavailable). See the workflow run log.\n' "$TF_ENV" > "$OUT_DIR/plan-${TF_ENV}.md"
           fi
 
-          terraform show -json "$RUNNER_TEMP/tfplan" > "$RUNNER_TEMP/plan.json"
-          terraform show -no-color "$RUNNER_TEMP/tfplan" | redact > "$RUNNER_TEMP/plan.txt"
-          echo "::group::terraform plan (redacted)"; cat "$RUNNER_TEMP/plan.txt"; echo "::endgroup::"
-
-          # Only addresses and counts are taken from the JSON; no attribute values are ever printed from it.
-          # google_iap_settings.app exists only when secrets_ready is true; this plan forces it false, so a delete
-          # of it is an artifact of the speculative inputs, not a real destroy. It is reported separately.
-          jq -r '
-            def gated: .address | test("^google_iap_settings\\.app(\\[|$)");
-            [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $c
-            | ($c | map(select(.change.actions == ["delete"] and (gated | not)))) as $del
-            | ($c | map(select(.change.actions | length == 2))) as $rep
-            | {
-                add: ($c | map(select(.change.actions == ["create"])) | length),
-                change: ($c | map(select(.change.actions == ["update"])) | length),
-                destroy: ($del | length),
-                replace: ($rep | length),
-                lines: (($del | map("- `\(.address)` (destroy)")) + ($rep | map("- `\(.address)` (replace)")) | join("\n")),
-                gated: ($c | map(select(gated and .change.actions == ["delete"]) | "- `\(.address)`") | join("\n"))
-              }' "$RUNNER_TEMP/plan.json" > "$RUNNER_TEMP/summary.json"
-
-          add=$(jq -r .add "$RUNNER_TEMP/summary.json"); chg=$(jq -r .change "$RUNNER_TEMP/summary.json")
-          des=$(jq -r .destroy "$RUNNER_TEMP/summary.json"); rep=$(jq -r .replace "$RUNNER_TEMP/summary.json")
-          gated=$(jq -r .gated "$RUNNER_TEMP/summary.json")
-          {
-            printf '### Terraform plan: %s\n\n' "$TF_ENV"
-            # shellcheck disable=SC2016 # backticks are literal Markdown
-            printf '**%s to add, %s to change, %s to destroy, %s to replace.** Speculative (`-lock=false`) with the read-only planner SA.\n\n' "$add" "$chg" "$des" "$rep"
-            if [ "$((des + rep))" -gt 0 ]; then
-              printf '> [!WARNING]\n> **Destroy or replace actions. Review before approving:**\n>\n'
-              jq -r .lines "$RUNNER_TEMP/summary.json" | sed 's/^/> /'
-              printf '\n'
-            else
-              printf 'No destroy or replace actions.\n\n'
-            fi
-            if [ -n "$gated" ]; then
-              printf 'Not a real destroy (secrets-gated, see note):\n%s\n\n' "$gated"
-            fi
-            # shellcheck disable=SC2016 # backticks are literal Markdown
-            printf '_Secrets note: plans run with `secrets_ready=false` and no `iap_oauth_client_id` so the planner never reads Secret Manager. Once `secrets_ready` is true in the applied state, this plan shows the IAP settings as removed and `GEMINI_API_KEY` as removed from the Cloud Run service; the real apply plan keeps them._\n\n'
-            printf '<details><summary>Full plan (redacted, truncated to %s characters)</summary>\n\n```text\n' "$limit"
-            head -c "$limit" "$RUNNER_TEMP/plan.txt"
-            if [ "$(wc -c < "$RUNNER_TEMP/plan.txt")" -gt "$limit" ]; then printf '\n... truncated; see the redacted job log for the rest ...'; fi
-            printf '\n```\n</details>\n'
-          } > "$out"
-          cat "$out" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Keep result for the comment job
-        if: always() && hashFiles(format('out/plan-{0}.md', matrix.env)) != ''
+        if: success() || failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan-${{ matrix.env }}
-          path: out/plan-${{ matrix.env }}.md
+          path: ${{ runner.temp }}/out/plan-${{ matrix.env }}.md
           retention-days: 1
           if-no-files-found: error
 
@@ -216,6 +149,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
           pattern: plan-*
           merge-multiple: true
@@ -233,7 +167,9 @@ jobs:
           marker='<!-- terraform-plan-sticky -->'
           {
             echo "$marker"
-            cat out/plan-*.md
+            shopt -s nullglob
+            files=(out/plan-*.md)
+            if [ "${#files[@]}" -gt 0 ]; then cat "${files[@]}"; else printf '### Terraform plan\n\n> **No plan result was produced** (the plan job ended before writing one). See the workflow run.\n'; fi
             # shellcheck disable=SC2016 # backticks are literal Markdown
             printf '\n_Head `%s`, [workflow run](%s)._\n' "${HEAD_SHA:0:12}" "$RUN_URL"
           } > full.md
@@ -241,7 +177,7 @@ jobs:
           jq -n --rawfile body body.md '{body: $body}' > payload.json
 
           id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
-            --jq "[.[] | select(.user.type == \"Bot\" and (.body | startswith(\"$marker\")))][0].id // empty" | head -n1)
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))][0].id // empty" | head -n1)
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$id" --input payload.json --jq .html_url
           else
