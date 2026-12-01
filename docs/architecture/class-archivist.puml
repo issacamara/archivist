@@ -1,21 +1,25 @@
 @startuml class-archivist
-title Archivist domain and contract types (ADR-002, ADR-003, contracts/openapi.yaml)
+title Archivist domain and contract types (ADR-002, ADR-003, ADR-007, contracts/openapi.yaml)
 enum Mode { study\n scenario }
 enum StudyForm { explanation\n example\n reference }
+enum Provider { gemini_api\n vertex }
 enum AnswerStatus { answered_full\n answered_partial\n out_of_scope\n no_passage\n clarify }
 class Chunk {
   chunk_id : str
   chapter : str
   section : str
-  page_start : str
-  page_end : str
+  page_start : str {printed label}
+  page_end : str {printed label}
   text : str
   embedding : float[]
 }
 class Index {
   version : str
   pdf_sha256 : str
+  edition : str
   embedding_model : str
+  embedding_provider : Provider
+  parity_passed : bool
   chunks : Chunk[]
   top_k(query_vec, k) : Chunk[]
   resolve(chunk_ids) : Citation[]
@@ -38,6 +42,7 @@ class AskResult {
   no_rule : bool
   not_from_book : str [0..1]
   clarification_question : str [0..1]
+  provider : Provider
   citations : Citation[]
 }
 class Citation {
@@ -60,6 +65,8 @@ AskRequest --> Mode
 AskRequest --> StudyForm
 AskRequest "1" o-- "0..1" Clarification
 AskResult --> AnswerStatus
+AskResult --> Provider
+Index --> Provider
 AskResult "1" o-- "0..*" Citation
 Entry "1" o-- "1..*" Citation
 Index ..> Citation : builds

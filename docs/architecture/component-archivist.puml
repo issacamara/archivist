@@ -1,30 +1,37 @@
 @startuml component-archivist
-title Archivist components (ADR-001, ADR-002, ADR-003, ADR-004)
+title Archivist components (ADR-001, ADR-002, ADR-003, ADR-004, ADR-007)
 actor Owner
+component "IAP\nGoogle sign-in, owner account only" as IAP
 package "Cloud Run service: archivist (one container)" {
-  component "Web UI\n(static HTML/CSS/JS from prototype)\nUX-001..UX-018, UX-020" as UI
-  component "API (FastAPI)\nsession cookie, validation,\ndaily ask cap" as API
+  component "Web UI (React + TypeScript, Vite build)\nserved as static files\nUX-001..UX-018, UX-020" as UI
+  component "API (FastAPI, Python 3.12)\nIAP principal check, validation,\ndaily ask cap" as API
   component "Answer service\nretrieve, generate, validate citations\nBR-001..BR-005, BR-007, BR-013" as ANS
+  component "Model client\nGemini API first, Vertex AI fallback\nADR-007" as MOD
   component "Index (in memory)\nchunks + embeddings, cosine top-k\nBR-002, BR-014" as IDX
   component "Entries store\ncreate, list, edit, delete\nBR-006" as ENT
 }
 component "Ingest job (Cloud Run job,\nsame image)" as ING
-database "Firestore\nentries" as FS
+database "Firestore\nentries (PITR off)" as FS
 storage "Cloud Storage\ncorpus bucket\nsource PDF + index versions" as GCS
-cloud "Vertex AI\nGemini + text embeddings" as VAI
-component "Secret Manager\naccess-key" as SM
+cloud "Gemini API (free tier)\ngeneration + embeddings" as GAPI
+cloud "Vertex AI (paid fallback)\ngeneration + embeddings\ndata caching off" as VAI
+component "Secret Manager\ngemini-api-key" as SM
 
-Owner --> UI : HTTPS, link with #k=key
-UI --> API : JSON over HTTPS\n(same origin, cookie)
+Owner --> IAP : HTTPS, Google sign-in
+IAP --> UI : allowed principal only
+UI --> API : JSON over HTTPS\n(same origin)
 API --> ANS : ask
 ANS --> IDX : top-k passages
-ANS --> VAI : embed question,\ngenerate structured answer
+ANS --> MOD : embed question,\ngenerate structured answer
+MOD --> GAPI : first (API key)
+MOD --> VAI : on 429 / quota / 5xx / timeout
 API --> ENT : save / list / edit / delete
 ENT --> FS : documents
 IDX --> GCS : load current index at startup
-API --> SM : key (env secret)
-ING --> GCS : read PDF, write index
-ING --> VAI : embed chunks
-note bottom of ANS : Citations built by server from\nretrieved chunk IDs only
+MOD --> SM : API key (env secret)
+ING --> GCS : read PDF, write index + manifest
+ING --> GAPI : embed chunks (one provider per index)
+ING --> VAI : embed chunks / parity check
+note bottom of ANS : Citations built by server from\nretrieved chunk IDs only, for both providers
 note right of API : Nothing from /api/ask is stored or logged
 @enduml

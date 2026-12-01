@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Archivist Deployment on GCP with Terraform",
+    "title": "Archivist Deployment on GCP with Terraform and IAP",
     "output": "docs/architecture/deployment-archivist.archify.html",
     "quality_profile": "showcase"
   },
@@ -26,7 +26,7 @@
       "id": "pr_checks",
       "type": "external",
       "label": "PR checks",
-      "sublabel": "lint test build security plan",
+      "sublabel": "lint type test build sec plan",
       "pos": [
         40,
         420
@@ -108,7 +108,7 @@
         170,
         84
       ],
-      "tag": "min 0 max 1"
+      "tag": "IAP: owner only"
     },
     {
       "id": "dev_job",
@@ -128,7 +128,7 @@
       "id": "dev_fs",
       "type": "database",
       "label": "Firestore",
-      "sublabel": "entries, no PITR",
+      "sublabel": "entries, PITR off",
       "pos": [
         800,
         60
@@ -142,7 +142,7 @@
       "id": "dev_sm",
       "type": "security",
       "label": "Secret Manager",
-      "sublabel": "access-key",
+      "sublabel": "gemini-api-key",
       "pos": [
         800,
         150
@@ -156,7 +156,7 @@
       "id": "dev_vai",
       "type": "cloud",
       "label": "Vertex AI",
-      "sublabel": "Gemini + embeddings",
+      "sublabel": "fallback, caching off",
       "pos": [
         800,
         240
@@ -170,7 +170,7 @@
       "id": "dev_gcs",
       "type": "database",
       "label": "Corpus bucket",
-      "sublabel": "PDF + index versions",
+      "sublabel": "real book + index",
       "pos": [
         800,
         332
@@ -184,7 +184,7 @@
       "id": "owner",
       "type": "frontend",
       "label": "Owner browser",
-      "sublabel": "private link #k=key",
+      "sublabel": "Google sign-in",
       "pos": [
         560,
         450
@@ -250,7 +250,7 @@
         170,
         84
       ],
-      "tag": "min 0 max 1"
+      "tag": "IAP: owner only"
     },
     {
       "id": "prod_job",
@@ -270,7 +270,7 @@
       "id": "prod_fs",
       "type": "database",
       "label": "Firestore",
-      "sublabel": "entries, PITR 7 days",
+      "sublabel": "entries, PITR off",
       "pos": [
         800,
         500
@@ -284,7 +284,7 @@
       "id": "prod_sm",
       "type": "security",
       "label": "Secret Manager",
-      "sublabel": "access-key",
+      "sublabel": "gemini-api-key",
       "pos": [
         800,
         590
@@ -298,7 +298,7 @@
       "id": "prod_vai",
       "type": "cloud",
       "label": "Vertex AI",
-      "sublabel": "Gemini + embeddings",
+      "sublabel": "fallback, caching off",
       "pos": [
         800,
         680
@@ -312,7 +312,7 @@
       "id": "prod_gcs",
       "type": "database",
       "label": "Corpus bucket",
-      "sublabel": "PDF + index versions",
+      "sublabel": "real book + index",
       "pos": [
         800,
         772
@@ -321,6 +321,21 @@
         150,
         56
       ]
+    },
+    {
+      "id": "gemini",
+      "type": "external",
+      "label": "Gemini API",
+      "sublabel": "free tier, tried first",
+      "pos": [
+        1030,
+        420
+      ],
+      "size": [
+        160,
+        60
+      ],
+      "tag": "API key"
     }
   ],
   "boundaries": [
@@ -336,7 +351,7 @@
     },
     {
       "kind": "region",
-      "label": "GCP project archivist-dev",
+      "label": "GCP project dev-archivist / europe-west1",
       "wraps": [
         "dev_state",
         "dev_wif",
@@ -352,7 +367,7 @@
     },
     {
       "kind": "region",
-      "label": "GCP project archivist-prod",
+      "label": "GCP project prod-archivist / europe-west1",
       "wraps": [
         "prod_ar",
         "prod_wif",
@@ -414,7 +429,8 @@
       "id": "dev-run-vai",
       "from": "dev_run",
       "to": "dev_vai",
-      "variant": "dashed"
+      "variant": "dashed",
+      "label": "fallback"
     },
     {
       "id": "dev-run-gcs",
@@ -491,7 +507,8 @@
       "id": "prod-run-vai",
       "from": "prod_run",
       "to": "prod_vai",
-      "variant": "dashed"
+      "variant": "dashed",
+      "label": "fallback"
     },
     {
       "id": "prod-run-gcs",
@@ -510,10 +527,24 @@
       "id": "owner-https",
       "from": "owner",
       "to": "prod_run",
-      "label": "HTTPS",
+      "label": "HTTPS via IAP",
       "variant": "emphasis",
       "fromSide": "bottom",
       "toSide": "top"
+    },
+    {
+      "id": "dev-run-gemini",
+      "from": "dev_run",
+      "to": "gemini",
+      "label": "first",
+      "variant": "dashed"
+    },
+    {
+      "id": "prod-run-gemini",
+      "from": "prod_run",
+      "to": "gemini",
+      "label": "first",
+      "variant": "dashed"
     }
   ],
   "cards": [
@@ -521,27 +552,27 @@
       "dot": "cyan",
       "title": "Delivery",
       "items": [
-        "PR checks plan with the read-only planner SA; dev and prod plans",
-        "Human-approved merge to development deploys dev; to main deploys prod",
-        "Image built once; prod copies the dev digest"
+        "PR checks: lint, typecheck, test, build, security, terraform plan",
+        "Approved merge to development deploys dev; to main deploys prod",
+        "One image (React build + FastAPI); prod copies the dev digest"
       ]
     },
     {
       "dot": "rose",
-      "title": "Verify and roll back",
+      "title": "Access, verify, roll back",
       "items": [
-        "Candidate revision gets no traffic until smoke passes",
-        "Rollback: update-traffic to the previous revision",
-        "Index rollback: move the index/current pointer"
+        "IAP: owner Google account and deployer SA only; invoker is the IAP agent",
+        "Candidate revision gets no traffic until the IAP smoke test passes",
+        "Rollback: traffic to previous revision; index pointer back"
       ]
     },
     {
       "dot": "emerald",
-      "title": "Owner steps",
+      "title": "Owner steps and cost",
       "items": [
-        "Bootstrap with own gcloud: state bucket, WIF, SAs",
-        "Add access-key secret version; upload PDF; run ingest",
-        "Terraform never holds secret values"
+        "Bootstrap: state, WIF, SAs, 5 EUR budget, Vertex caching off",
+        "Gemini key from an unbilled AI Studio project into Secret Manager",
+        "Upload PDF, name the edition, run ingest; entries have no PITR"
       ]
     }
   ]

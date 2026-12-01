@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-01T07:02:19.226Z",
+  "startedAt": "2026-12-01T07:46:25.588Z",
   "specification": {
     "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.json",
-    "sha256": "8f61df9ab135894f79d8e0b555a573428424c9910ce746711013c5c83311d30b",
-    "bytes": 10210
+    "sha256": "b27d7bb9e1f95592f0adde036a170b3c901e09905a3327548a4c4dcc74e7cf21",
+    "bytes": 10979
   },
   "artifact": {
     "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
-    "sha256": "5ab8fe059bcd4e18081b38db497d68278b156d7ffa9955dbd296eae0a58f29ef",
-    "bytes": 790710
+    "sha256": "a20d086893f131e80c9700b97bdc11732f959b50eb7bd5d9f0623d39294f3fc2",
+    "bytes": 796172
   },
   "stages": {
     "validate": {
@@ -38,8 +38,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "8f61df9ab135894f79d8e0b555a573428424c9910ce746711013c5c83311d30b",
-          "bytes": 10210
+          "sha256": "b27d7bb9e1f95592f0adde036a170b3c901e09905a3327548a4c4dcc74e7cf21",
+          "bytes": 10979
         },
         "validation": {
           "checksPassed": 9,
@@ -54,7 +54,7 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 295,
+      "durationMs": 384,
       "command": [
         "/opt/homebrew/Cellar/node/26.8.1/bin/node",
         "/Users/issacamara/.codex/skills/archify/bin/archify.mjs",
@@ -68,19 +68,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "b4c3e4d1-ca1a-450f-bd12-64700ad6cd01",
+        "receiptId": "a32b5ea7-eecd-4b11-931f-396a86ba0de1",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
         "input": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.json",
         "output": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
         "specification": {
-          "sha256": "8f61df9ab135894f79d8e0b555a573428424c9910ce746711013c5c83311d30b",
-          "bytes": 10210
+          "sha256": "b27d7bb9e1f95592f0adde036a170b3c901e09905a3327548a4c4dcc74e7cf21",
+          "bytes": 10979
         },
         "artifact": {
-          "sha256": "5ab8fe059bcd4e18081b38db497d68278b156d7ffa9955dbd296eae0a58f29ef",
-          "bytes": 790710
+          "sha256": "a20d086893f131e80c9700b97bdc11732f959b50eb7bd5d9f0623d39294f3fc2",
+          "bytes": 796172
         },
         "validation": {
           "checksPassed": 9,
@@ -106,7 +106,7 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 159,
+      "durationMs": 165,
       "command": [
         "/opt/homebrew/Cellar/node/26.8.1/bin/node",
         "/Users/issacamara/.codex/skills/archify/bin/archify.mjs",
@@ -118,8 +118,8 @@
         "ok": true,
         "file": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
         "artifact": {
-          "sha256": "5ab8fe059bcd4e18081b38db497d68278b156d7ffa9955dbd296eae0a58f29ef",
-          "bytes": 790710
+          "sha256": "a20d086893f131e80c9700b97bdc11732f959b50eb7bd5d9f0623d39294f3fc2",
+          "bytes": 796172
         },
         "checks": [
           {
@@ -180,22 +180,22 @@
           },
           "metrics": {
             "properCrossings": 0,
-            "resolvedCrossovers": 0,
+            "resolvedCrossovers": 1,
             "ambiguousCorridors": 0,
             "arrowheadCollisions": 0,
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": 20,
+            "minLabelRouteClearance": 5,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
-            "minProjectedNodeTextPx": 7.380952380952381,
+            "minProjectedNodeTextPx": 6.048780487804878,
             "maxBends": 3,
-            "routesOverSuggestedBends": 2,
-            "maxStretch": 1,
+            "routesOverSuggestedBends": 3,
+            "maxStretch": 1.302,
             "routesOverSuggestedStretch": 0,
             "minSegmentPx": 24,
-            "minInteriorSegmentPx": 31,
+            "minInteriorSegmentPx": 28,
             "shortSegmentCount": 0,
             "shortEndpointSegmentCount": 0,
             "shortInteriorSegmentCount": 0,
@@ -208,31 +208,85 @@
             "microSegmentPx": 8
           },
           "routeReview": {
-            "crossings": [],
+            "crossings": [
+              {
+                "left": {
+                  "id": "prod-run-fs",
+                  "from": "prod_run",
+                  "to": "prod_fs",
+                  "label": "",
+                  "collectionIndex": 15,
+                  "artifactIndex": 16
+                },
+                "right": {
+                  "id": "owner-https",
+                  "from": "owner",
+                  "to": "prod_run",
+                  "label": "HTTPS via IAP",
+                  "collectionIndex": 20,
+                  "artifactIndex": 21
+                },
+                "point": [
+                  645,
+                  581.0000000000001
+                ],
+                "sharedNode": "prod_run"
+              }
+            ],
+            "crowdedSides": [
+              {
+                "node": "dev_run",
+                "label": "Cloud Run archivist",
+                "side": "right",
+                "relationships": 5,
+                "sidePx": 84,
+                "neededPx": 88
+              },
+              {
+                "node": "prod_run",
+                "label": "Cloud Run archivist",
+                "side": "right",
+                "relationships": 5,
+                "sidePx": 84,
+                "neededPx": 88
+              }
+            ],
             "detours": [
               {
                 "relationship": {
-                  "id": "dev-run-gcs",
-                  "from": "dev_run",
-                  "to": "dev_gcs",
+                  "id": "prod-run-fs",
+                  "from": "prod_run",
+                  "to": "prod_fs",
                   "label": "",
-                  "collectionIndex": 7,
-                  "artifactIndex": 8
+                  "collectionIndex": 15,
+                  "artifactIndex": 16
                 },
                 "bends": 3,
                 "stretch": 1
               },
               {
                 "relationship": {
-                  "id": "prod-run-gcs",
+                  "id": "prod-run-vai",
                   "from": "prod_run",
-                  "to": "prod_gcs",
-                  "label": "",
-                  "collectionIndex": 18,
-                  "artifactIndex": 19
+                  "to": "prod_vai",
+                  "label": "fallback",
+                  "collectionIndex": 17,
+                  "artifactIndex": 18
                 },
                 "bends": 3,
-                "stretch": 1
+                "stretch": 1.302
+              },
+              {
+                "relationship": {
+                  "id": "dev-run-gemini",
+                  "from": "dev_run",
+                  "to": "gemini",
+                  "label": "first",
+                  "collectionIndex": 21,
+                  "artifactIndex": 22
+                },
+                "bends": 3,
+                "stretch": 1.26
               }
             ]
           },
@@ -263,19 +317,19 @@
               "to": "dev_wif"
             },
             "minimumSourceTextPx": 8,
-            "minimumProjectedTextPx": 7.380952380952381,
-            "semanticTextCount": 60
+            "minimumProjectedTextPx": 6.048780487804878,
+            "semanticTextCount": 66
           },
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "b4c3e4d1-ca1a-450f-bd12-64700ad6cd01"
+        "deliveryReceiptId": "a32b5ea7-eecd-4b11-931f-396a86ba0de1"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 3296,
+      "durationMs": 2056,
       "command": [
         "/opt/homebrew/Cellar/node/26.8.1/bin/node",
         "/Users/issacamara/.codex/skills/archify/bin/archify.mjs",
@@ -293,11 +347,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "b4c3e4d1-ca1a-450f-bd12-64700ad6cd01",
+        "deliveryReceiptId": "a32b5ea7-eecd-4b11-931f-396a86ba0de1",
         "artifact": {
           "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
-          "sha256": "5ab8fe059bcd4e18081b38db497d68278b156d7ffa9955dbd296eae0a58f29ef",
-          "bytes": 790710
+          "sha256": "a20d086893f131e80c9700b97bdc11732f959b50eb7bd5d9f0623d39294f3fc2",
+          "bytes": 796172
         },
         "state": {
           "detail": "read",
@@ -319,7 +373,7 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 1009,
+              "scrollHeight": 993,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -328,20 +382,20 @@
               "readerOverflow": "authored",
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 964,
-              "diagramWidth": 934,
+              "readerWidth": 1169,
+              "diagramWidth": 1139,
               "pageComposition": {
                 "bodyPaddingPx": 12,
-                "headerPx": 68,
+                "headerPx": 52,
                 "diagramChromePx": 78,
-                "svgPx": 851,
+                "svgPx": 850,
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.412698412698413,
-              "minimumProjectedNonEdgeTextPx": 7.505357142857143,
-              "minimumProjectedEdgeTextPx": 7.412698412698413,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.408130081300813,
+              "minimumProjectedNonEdgeTextPx": 7.5007317073170725,
+              "minimumProjectedEdgeTextPx": 7.408130081300813,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -371,7 +425,7 @@
               "innerWidth": 1600,
               "innerHeight": 1000,
               "scrollWidth": 1600,
-              "scrollHeight": 1075,
+              "scrollHeight": 1059,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -380,20 +434,20 @@
               "readerOverflow": "authored",
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 964,
-              "diagramWidth": 934,
+              "readerWidth": 1169,
+              "diagramWidth": 1139,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 851,
+                "svgPx": 850,
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.412698412698413,
-              "minimumProjectedNonEdgeTextPx": 7.505357142857143,
-              "minimumProjectedEdgeTextPx": 7.412698412698413,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.408130081300813,
+              "minimumProjectedNonEdgeTextPx": 7.5007317073170725,
+              "minimumProjectedEdgeTextPx": 7.408130081300813,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -432,8 +486,8 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 974,
-              "diagramWidth": 944,
+              "readerWidth": 1182,
+              "diagramWidth": 1152,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -442,10 +496,10 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.492063492063492,
-              "minimumProjectedNonEdgeTextPx": 7.585714285714285,
-              "minimumProjectedEdgeTextPx": 7.492063492063492,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.492682926829269,
+              "minimumProjectedNonEdgeTextPx": 7.586341463414635,
+              "minimumProjectedEdgeTextPx": 7.492682926829269,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -484,8 +538,8 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1238,
-              "diagramWidth": 1188,
+              "readerWidth": 1500,
+              "diagramWidth": 1450,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
@@ -494,7 +548,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
+              "viewBoxWidth": 1230,
               "minimumProjectedNodeTextPx": 8,
               "minimumProjectedNonEdgeTextPx": 8.1,
               "minimumProjectedEdgeTextPx": 8,
@@ -580,7 +634,7 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 1009,
+              "scrollHeight": 993,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -589,20 +643,20 @@
               "readerOverflow": "authored",
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 964,
-              "diagramWidth": 934,
+              "readerWidth": 1169,
+              "diagramWidth": 1139,
               "pageComposition": {
                 "bodyPaddingPx": 12,
-                "headerPx": 68,
+                "headerPx": 52,
                 "diagramChromePx": 78,
-                "svgPx": 851,
+                "svgPx": 850,
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.412698412698413,
-              "minimumProjectedNonEdgeTextPx": 7.505357142857143,
-              "minimumProjectedEdgeTextPx": 7.412698412698413,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.408130081300813,
+              "minimumProjectedNonEdgeTextPx": 7.5007317073170725,
+              "minimumProjectedEdgeTextPx": 7.408130081300813,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -632,7 +686,7 @@
               "innerWidth": 1600,
               "innerHeight": 1000,
               "scrollWidth": 1600,
-              "scrollHeight": 1075,
+              "scrollHeight": 1059,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -641,20 +695,20 @@
               "readerOverflow": "authored",
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 964,
-              "diagramWidth": 934,
+              "readerWidth": 1169,
+              "diagramWidth": 1139,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 851,
+                "svgPx": 850,
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.412698412698413,
-              "minimumProjectedNonEdgeTextPx": 7.505357142857143,
-              "minimumProjectedEdgeTextPx": 7.412698412698413,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.408130081300813,
+              "minimumProjectedNonEdgeTextPx": 7.5007317073170725,
+              "minimumProjectedEdgeTextPx": 7.408130081300813,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -693,8 +747,8 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 974,
-              "diagramWidth": 944,
+              "readerWidth": 1182,
+              "diagramWidth": 1152,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -703,10 +757,10 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.492063492063492,
-              "minimumProjectedNonEdgeTextPx": 7.585714285714285,
-              "minimumProjectedEdgeTextPx": 7.492063492063492,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.492682926829269,
+              "minimumProjectedNonEdgeTextPx": 7.586341463414635,
+              "minimumProjectedEdgeTextPx": 7.492682926829269,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -745,8 +799,8 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1238,
-              "diagramWidth": 1188,
+              "readerWidth": 1500,
+              "diagramWidth": 1450,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
@@ -755,7 +809,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
+              "viewBoxWidth": 1230,
               "minimumProjectedNodeTextPx": 8,
               "minimumProjectedNonEdgeTextPx": 8.1,
               "minimumProjectedEdgeTextPx": 8,
@@ -793,7 +847,7 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 1009,
+              "scrollHeight": 993,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -802,20 +856,20 @@
               "readerOverflow": "authored",
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 964,
-              "diagramWidth": 934,
+              "readerWidth": 1169,
+              "diagramWidth": 1139,
               "pageComposition": {
                 "bodyPaddingPx": 12,
-                "headerPx": 68,
+                "headerPx": 52,
                 "diagramChromePx": 78,
-                "svgPx": 851,
+                "svgPx": 850,
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.412698412698413,
-              "minimumProjectedNonEdgeTextPx": 7.505357142857143,
-              "minimumProjectedEdgeTextPx": 7.412698412698413,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.408130081300813,
+              "minimumProjectedNonEdgeTextPx": 7.5007317073170725,
+              "minimumProjectedEdgeTextPx": 7.408130081300813,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -845,7 +899,7 @@
               "innerWidth": 1600,
               "innerHeight": 1000,
               "scrollWidth": 1600,
-              "scrollHeight": 1075,
+              "scrollHeight": 1059,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -854,20 +908,20 @@
               "readerOverflow": "authored",
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 964,
-              "diagramWidth": 934,
+              "readerWidth": 1169,
+              "diagramWidth": 1139,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 851,
+                "svgPx": 850,
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.412698412698413,
-              "minimumProjectedNonEdgeTextPx": 7.505357142857143,
-              "minimumProjectedEdgeTextPx": 7.412698412698413,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.408130081300813,
+              "minimumProjectedNonEdgeTextPx": 7.5007317073170725,
+              "minimumProjectedEdgeTextPx": 7.408130081300813,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -906,8 +960,8 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 974,
-              "diagramWidth": 944,
+              "readerWidth": 1182,
+              "diagramWidth": 1152,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -916,10 +970,10 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
-              "minimumProjectedNodeTextPx": 7.492063492063492,
-              "minimumProjectedNonEdgeTextPx": 7.585714285714285,
-              "minimumProjectedEdgeTextPx": 7.492063492063492,
+              "viewBoxWidth": 1230,
+              "minimumProjectedNodeTextPx": 7.492682926829269,
+              "minimumProjectedNonEdgeTextPx": 7.586341463414635,
+              "minimumProjectedEdgeTextPx": 7.492682926829269,
               "minimumProjectedNodeText": "OIDC",
               "minimumProjectedNodeTextDetail": "edge",
               "minimumProjectedNodeTextOwner": {
@@ -958,8 +1012,8 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1238,
-              "diagramWidth": 1188,
+              "readerWidth": 1500,
+              "diagramWidth": 1450,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
@@ -968,7 +1022,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 918
               },
-              "viewBoxWidth": 1008,
+              "viewBoxWidth": 1230,
               "minimumProjectedNodeTextPx": 8,
               "minimumProjectedNonEdgeTextPx": 8.1,
               "minimumProjectedEdgeTextPx": 8,
@@ -1015,8 +1069,8 @@
     "browserCheckReceipt": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-01T07:02:23.143Z",
-  "durationMs": 3918,
+  "finishedAt": "2026-12-01T07:46:28.360Z",
+  "durationMs": 2771,
   "update": {
     "status": "update_available",
     "installedVersion": "3.0.1",

@@ -1,21 +1,27 @@
 @startuml sequence-archivist-ask-and-save
-title Archivist: access, ask with one clarification, save, edit, delete (ADR-002, ADR-004)
+title Archivist: IAP access, ask with one clarification and provider fallback, save, edit, delete (ADR-002, ADR-004, ADR-007)
 actor Owner
-participant "Web UI" as UI
+participant "IAP" as IAP
+participant "Web UI (React)" as UI
 participant "API" as API
 participant "Answer service" as ANS
 participant "Index (memory)" as IDX
-participant "Vertex AI" as VAI
+participant "Model client" as MOD
+participant "Gemini API (free)" as GAPI
+participant "Vertex AI (paid)" as VAI
 database "Firestore" as FS
 
 == Access (ADR-004) ==
-Owner -> UI : open link /#k=key
-UI -> API : POST /api/session {key}
-alt key valid
-  API --> UI : 204 + HttpOnly SameSite=Strict cookie
-  UI -> UI : remove fragment from address bar
-else key wrong
-  API --> UI : 401
+Owner -> IAP : open service URL
+alt not signed in
+  IAP --> Owner : Google sign-in
+end
+alt owner account (accessor)
+  IAP -> API : request + X-Goog-Authenticated-User-Email
+  API -> API : principal in ALLOWED_PRINCIPALS
+  API --> UI : React app (index.html, assets)
+else any other account
+  IAP --> Owner : 403
 end
 
 == Ask (Scenario) ==
@@ -23,17 +29,21 @@ Owner -> UI : question, mode=scenario
 UI -> API : POST /api/ask
 API -> API : validate, check daily cap
 API -> ANS : ask(request)
-ANS -> VAI : embed question
+ANS -> MOD : embed question (index's provider, cross-provider only if parity passed)
 ANS -> IDX : top_k
-ANS -> VAI : generate (schema allows clarify)
-VAI --> ANS : status=clarify
+ANS -> MOD : generate (schema allows clarify)
+MOD -> GAPI : generate
+alt 429 / quota / 5xx / timeout
+  MOD -> VAI : same request, same schema
+end
+MOD --> ANS : status=clarify
 ANS --> API : clarify + question
 API --> UI : 200 clarify
 Owner -> UI : one reply
 UI -> API : POST /api/ask {clarification}
 API -> ANS : ask(request)
-ANS -> VAI : embed, top_k, generate (schema without clarify)
-VAI --> ANS : status, text, chunk_ids
+ANS -> MOD : embed, top_k, generate (schema without clarify)
+MOD --> ANS : status, text, chunk_ids, provider
 ANS -> IDX : resolve(chunk_ids within retrieved set)
 alt answered and >= 1 valid citation
   ANS --> API : answered_full / answered_partial + citations
@@ -43,7 +53,7 @@ else out_of_scope / no_passage
   ANS --> API : notice only
 end
 API --> UI : 200 AskResult (nothing stored, nothing logged)
-alt model failure or timeout
+alt both providers fail
   API --> UI : 502; UI shows Error with Retry, question kept
 end
 

@@ -11,22 +11,25 @@
 
 - Approved BRD `docs/requirements/brd-archivist.md` (BR-001 to BR-016): PR #2, approved head `2279e1a76d9865d63e6d0b399831ed41c72191be`, merge `e252ab1be9bf5791e9cde012a5a8cc9b642f7b8a`. Business decision carries forward RK-A, PDF edition, cost ceiling and TOGAF timing.
 - Approved UX `docs/ux/ux-archivist.md` (UX-001 to UX-020), journey and state `.puml` sources and `docs/ux/prototype-archivist.html`: PR #3, approved head `23941092783f85e1b4f32ed6db7dcdf6f9842b73`, merge `ac479d14d9361aee1f0cdeda1becdfaea3beef1b` (this phase's base). The UX decision approved the open questions with their defaults: Trial sheet kept outside the app (UX-019 not applicable), citation read-only, no cancel while loading, no dark-mode requirement beyond the prototype.
+- Owner answers to this phase's open questions (2026-12-01, relayed from the owner's chat answers; recorded in the PR): Google sign-in through IAP limited to the owner's account; citations use printed page labels, edition named by the owner at upload; Firestore PITR off in production; Vertex AI data caching off; region `europe-west1`; real book in dev; budget alert at 5 EUR per month; free Gemini API first with paid Vertex AI fallback, accepting that free-tier data may be used by Google to improve products; project IDs `dev-archivist` and `prod-archivist`; FastAPI (Python 3.12) for the backend; React for the web UI.
 - Target: `gcp` for development and production (`.factory.json`), Terraform mandatory. Factory revision `a0b00b49b3438a60741c8563c424a0982c2e6a67`.
-- Existing capabilities: `origin/development` holds documents only (no code, CI or Terraform). The factory workflows (`repository-checks`, `issue-labels`, `cleanup-merged-branch`) and `scripts/check_gate.py` arrive with PR #1 (open). The UX prototype is plain HTML/CSS/JS with no dependencies and is reused as the UI starting point.
+- Existing capabilities: `origin/development` holds documents only (no code, CI or Terraform). The factory workflows (`repository-checks`, `issue-labels`, `cleanup-merged-branch`) and `scripts/check_gate.py` arrive with PR #1 (open). The UX prototype is plain HTML/CSS/JS; its markup, CSS tokens, wording and states are ported into React components.
 - Skills used and their revisions: listed in the PR body (factory skills at the factory SHA; installed `google-cicd-terraform`, `cloud-run-basics` and `archify` with content hashes).
 
 ## Related records
 
-- Phase PR: recorded in the PR body. Prior phases: PR #2 (business), PR #3 (UX/UI).
-- ADRs: [ADR-001](adr/ADR-001-cloud-run-single-service.md), [ADR-002](adr/ADR-002-grounded-answers-in-memory-retrieval.md), [ADR-003](adr/ADR-003-firestore-saved-entries.md), [ADR-004](adr/ADR-004-access-by-secret-link.md), [ADR-005](adr/ADR-005-terraform-projects-state-and-identity.md), [ADR-006](adr/ADR-006-digest-promotion-verify-before-traffic.md).
+- Phase PR: #4. Prior phases: PR #2 (business), PR #3 (UX/UI).
+- ADRs: [ADR-001](adr/ADR-001-cloud-run-single-service.md), [ADR-002](adr/ADR-002-grounded-answers-in-memory-retrieval.md), [ADR-003](adr/ADR-003-firestore-saved-entries.md), [ADR-004](adr/ADR-004-access-by-iap.md), [ADR-005](adr/ADR-005-terraform-projects-state-and-identity.md), [ADR-006](adr/ADR-006-digest-promotion-verify-before-traffic.md), [ADR-007](adr/ADR-007-free-gemini-api-with-vertex-fallback.md).
 - Contract: [contracts/openapi.yaml](contracts/openapi.yaml).
 - Models: [component](component-archivist.puml), [class](class-archivist.puml), [sequence](sequence-archivist-ask-and-save.puml), [deployment](deployment-archivist.puml). Archify visual (one for this phase) of the deployment model: [deployment-archivist.archify.html](deployment-archivist.archify.html) with its JSON and receipts alongside.
 
 ## Approved context and scope
 
-One owner asks study questions and practical scenarios about their own DAMA-DMBOK2 2nd ed. PDF and gets answers grounded only in that book with chapter, section heading and page (BR-001 to BR-007, BR-013). Selected answers are saved, edited and deleted (BR-006). Light use: a few sessions a week, under 200 saved entries after a year, best effort availability (BR-008, BR-016). No sign-in, sharing, export, phone or offline (BR-008, BR-015, UX-001). The acceptance gate is the owner-run trial (BR-010), held outside the app.
+One owner asks study questions and practical scenarios about their own DAMA-DMBOK2 2nd ed. PDF and gets answers grounded only in that book with chapter, section heading and printed page (BR-001 to BR-007, BR-013). Selected answers are saved, edited and deleted (BR-006). Light use: a few sessions a week, under 200 saved entries after a year, best effort availability (BR-008, BR-016). No sharing, export, phone or offline (BR-008, UX-001). Access is a Google sign-in through IAP limited to the owner's account (owner answer, closes RK-A; see BR-015 below). The acceptance gate is the owner-run trial (BR-010), held outside the app.
 
-Out of scope for this design: multi-source corpora (TOGAF is a later change that repeats the trial, BR-010/AC-018), an in-app trial sheet (UX-019), conversation history, uptime targets (AC-020), multi-user identity.
+BR-015 note: the BRD recorded "private link, no sign-in" with the instruction to revisit at Architecture. The owner has now chosen Google sign-in. The app itself still has no sign-in, account or user-switching screen (UX-001); the Google sign-in page is shown by IAP before the app loads. AC-019 is satisfied by recording this decision and the closed RK-A exposure.
+
+Out of scope for this design: multi-source corpora (TOGAF is a later change that repeats the trial, BR-010/AC-018), an in-app trial sheet (UX-019), conversation history, uptime targets (AC-020), multi-user identity, server-side rendering.
 
 ## Boundaries, stack and contracts
 
@@ -34,48 +37,51 @@ Out of scope for this design: multi-source corpora (TOGAF is a later change that
 
 | Component | Responsibility | Requirements |
 | --- | --- | --- |
-| Web UI | Static HTML/CSS/vanilla JS ported from the approved prototype: Ask (Study/Scenario, forms), answer panel states, Saved answers (list, inline edit, delete dialog). Renders all model and entry text as text, never HTML. | UX-001 to UX-018, UX-020 |
-| API (`archivist.api`) | FastAPI app. Access-key session, request validation, daily ask cap, routes in the contract. Serves the Web UI files. No server-side session state. | BR-006, BR-008, BR-015 |
-| Answer service (`archivist.answer`) | Embeds the question, retrieves top passages from the in-memory index, calls Gemini with a per-request response schema, validates citations against retrieved chunk IDs and maps the result to an answer status. | BR-001 to BR-005, BR-007, BR-013 |
-| Index (`archivist.index`) | Loads the current index (chunks with chapter, section, page labels and embeddings) from the corpus bucket at startup; cosine top-k in numpy. | BR-002, BR-014 |
+| IAP (Google-managed) | Google sign-in; only the owner's account (and the CI smoke principal) may reach the service | BR-008, BR-015, RK-A |
+| Web UI (`web/`) | React + TypeScript single-page app built with Vite, porting the approved prototype: Ask (Study/Scenario, forms), answer panel states, Saved answers (list, inline edit, delete dialog), routes `/` and `/saved`. All model and entry text rendered as React text nodes; `dangerouslySetInnerHTML` banned by lint. Built assets are served by the API container. | UX-001 to UX-018, UX-020 |
+| API (`archivist.api`) | FastAPI app. Checks the IAP identity header against the allowed principals, validates requests, applies the daily ask cap, serves the routes in the contract, and serves the built Web UI (`StaticFiles` for assets, `index.html` for `/` and `/saved`). No server-side session state. | BR-006, BR-008 |
+| Model client (`archivist.models`) | Calls the free Gemini API first and paid Vertex AI on quota, rate-limit, 5xx or timeout, for generation and query embeddings, with the vector-space rule of ADR-007 | ADR-007, BR-011 |
+| Answer service (`archivist.answer`) | Embeds the question, retrieves top passages from the in-memory index, generates with a per-request response schema, validates citations against retrieved chunk IDs and maps the result to an answer status. | BR-001 to BR-005, BR-007, BR-013 |
+| Index (`archivist.index`) | Loads the current index (chunks with chapter, section, printed page labels, embeddings and the embedding provenance) from the corpus bucket at startup; cosine top-k in numpy. | BR-002, BR-014 |
 | Entries store (`archivist.entries`) | Firestore create, list newest first, update question/answer, hard delete. Citation is immutable after save. | BR-006, UX-015 to UX-018 |
-| Ingest job (`archivist.ingest`) | Admin process in the same image, run as a Cloud Run job: reads the PDF, takes chapter and section from the PDF outline and page labels from the PDF, chunks by section, embeds, writes a versioned index and moves the `current` pointer. | BR-002, BR-012, BR-014 |
+| Ingest job (`archivist.ingest`) | Admin process in the same image, run as a Cloud Run job: reads the PDF and the edition named by the owner, takes chapter and section from the PDF outline and printed page labels from the PDF, chunks by section, embeds with one provider for the whole index, runs the embedding parity check, writes a versioned index and moves the `current` pointer. | BR-002, BR-012, BR-014 |
 
-No other components. Each module is a plain function set; the only interface seam is the model client and entries store, which tests replace with fakes (design-patterns skill: a test fake is the one real pressure; no factory, strategy or repository hierarchy).
+No other components. Each Python module is a plain function set; the only interface seams are the model client and entries store, which tests replace with fakes (design-patterns skill: a test fake and two real providers are the real pressures; no factory, strategy or repository hierarchy). The React app uses plain components, hooks and `fetch`; no router, state-management or CSS framework library (two routes via `history.pushState`, prototype CSS tokens ported as CSS variables).
 
-### Stack (ADR-001, ADR-002, ADR-003)
+### Stack (ADR-001, ADR-002, ADR-003, ADR-007)
 
-- Python 3.12, FastAPI, uvicorn; `google-genai` (Vertex AI mode), `google-cloud-firestore`, `google-cloud-storage`, `pypdf` (BSD), `numpy`. Dependencies locked with `uv` (`uv.lock`, hashes).
-- Vertex AI: a GA Gemini Flash-class model for answers and a GA Vertex text-embedding model. Exact model IDs are Terraform variables (`model_id`, `embedding_model_id`) recorded in deployment evidence; changing the embedding model requires re-ingest.
-- One container image on Cloud Run (service and ingest job), Firestore Native for saved entries, Cloud Storage for the PDF and index, Secret Manager for the access key, Artifact Registry for images.
-- Tests: pytest, FastAPI TestClient, Firestore emulator, Playwright (Python) with axe-core for UI and accessibility.
+- Backend (owner-confirmed): Python 3.12, FastAPI, uvicorn; `google-genai` (one SDK for both the Gemini API and Vertex AI), `google-cloud-firestore`, `google-cloud-storage`, `pypdf` (BSD), `numpy`. Locked with `uv` (`uv.lock`, hashes).
+- Frontend (owner-confirmed React): React, TypeScript (strict), Vite; ESLint (typescript-eslint, react-hooks, jsx-a11y); Vitest + Testing Library. Locked with `package-lock.json` (`npm ci`). No SSR, no Next.js.
+- Models: a Gemini Flash-class model and a Gemini embedding model available under the same ID on both the Gemini API and Vertex AI. Model IDs are Terraform variables (`gemini_api_model_id`, `vertex_model_id`, `embedding_model_id`) recorded in deployment evidence; changing the embedding model requires re-ingest.
+- One container image on Cloud Run (service and ingest job) with native IAP, Firestore Native for saved entries, Cloud Storage for the PDF and index, Secret Manager for the Gemini API key, Artifact Registry for images.
+- Image build (multi-stage Dockerfile): stage 1 `node` (LTS, pinned by digest) runs `npm ci && npm run build` in `web/` to produce `web/dist`; stage 2 `python:3.12-slim` (pinned by digest) runs `uv sync --frozen --no-dev` and copies `web/dist` to the app's static directory. The runtime image contains no Node toolchain.
+- Tests: pytest, FastAPI TestClient, Firestore emulator; Vitest + Testing Library; Playwright (Python) with axe-core for end-to-end UI and accessibility.
 
 ### Interfaces
 
-Contract file: [contracts/openapi.yaml](contracts/openapi.yaml) (frozen at approval; changes go through architecture). Summary:
+Contract file: [contracts/openapi.yaml](contracts/openapi.yaml) (frozen at approval; changes go through architecture). The React client's request and response types are generated from it (`openapi-typescript`, dev dependency) so the UI and API cannot drift silently. Every route sits behind IAP; requests without an IAP identity never reach the app. Summary:
 
 | Method and path | Purpose | Success | Failures |
 | --- | --- | --- | --- |
-| `GET /healthz` | Liveness and readiness; 200 only when the index is loaded | 200 `{status, index_version, build}` | 503 index not loaded |
-| `POST /api/session` | Exchange the access key (from the link fragment) for an HttpOnly cookie | 204 + cookie | 401 wrong key |
-| `POST /api/ask` | Answer a question; stores nothing | 200 `AskResult` | 400 validation, 401, 429 daily cap, 502 model failure, 503 not ready |
-| `GET /api/entries` | Saved entries, newest first | 200 list | 401 |
-| `POST /api/entries` | Save `{question, answer, citation_ids}`; server resolves citations from the index | 201 entry | 400 (empty fields or unknown citation ID), 401 |
-| `PATCH /api/entries/{id}` | Edit question and/or answer; citation is not accepted | 200 entry | 400 empty value, 401, 404 |
-| `DELETE /api/entries/{id}` | Permanent delete | 204 | 401, 404 |
-| `GET /`, `/saved`, static files | Web UI shell (contains no data) | 200 | none |
+| `GET /healthz` | Readiness; 200 only when the index is loaded (Cloud Run probes call it inside the container, not through IAP) | 200 `{status, index_version, build}` | 503 index not loaded |
+| `POST /api/ask` | Answer a question; stores nothing | 200 `AskResult` | 400 validation, 401/403 identity, 429 daily cap, 502 both providers failed, 503 not ready |
+| `GET /api/entries` | Saved entries, newest first | 200 list | 401/403 |
+| `POST /api/entries` | Save `{question, answer, citation_ids}`; server resolves citations from the index | 201 entry | 400 (empty fields or unknown citation ID), 401/403 |
+| `PATCH /api/entries/{id}` | Edit question and/or answer; citation is not accepted | 200 entry | 400 empty value, 401/403, 404 |
+| `DELETE /api/entries/{id}` | Permanent delete | 204 | 401/403, 404 |
+| `GET /`, `/saved`, `/assets/*` | Built React app (`index.html` for the two routes, hashed assets) | 200 | IAP sign-in redirect |
 
-`AskResult.status` is one of `answered_full`, `answered_partial`, `out_of_scope`, `no_passage`, `clarify`, each mapping to one UX answer panel state (UX-007, UX-010 to UX-014). `answered_*` always carries at least one citation; out-of-scope and no-passage carry no answer, citation or save option (UX-011). Errors use `{error: <code>, message}`; the UI maps 502/503 and network failures to the Error state with Retry (UX-014), keeping the question.
+`AskResult.status` is one of `answered_full`, `answered_partial`, `out_of_scope`, `no_passage`, `clarify`, each mapping to one UX answer panel state (UX-007, UX-010 to UX-014). `answered_*` always carries at least one citation; out-of-scope and no-passage carry no answer, citation or save option (UX-011). `AskResult.provider` (`gemini_api` or `vertex`) is returned for trial and cost evidence and not shown as answer content. Errors use `{error: <code>, message}`; the UI maps 502/503 and network failures to the Error state with Retry (UX-014), keeping the question.
 
 Request limits: question up to 2000 characters, clarification reply up to 1000, entry answer up to 20000; blank after trim is rejected (UX-004, UX-016).
 
 ### Failure contracts in the answer service
 
-- Citations are never produced by the model as text. The model returns chunk IDs; the server keeps only IDs that were in the retrieved set and builds the citation line (chapter, section heading, page label or range) from index metadata. An `answered_*` result with no valid ID becomes `no_passage` (BR-002, AC-002, UX-006).
-- The response schema is built per request: `clarify` is offered only in Scenario mode when no clarification was given yet, so a second clarification cannot be returned (BR-004, UX-012).
+- Citations are never produced by the model as text. Whichever provider answers returns chunk IDs in the same response schema; the server keeps only IDs that were in the retrieved set and builds the citation line (chapter, section heading, printed page label or range) from index metadata. An `answered_*` result with no valid ID becomes `no_passage` (BR-002, AC-002, UX-006). The rule does not depend on the provider, and the contract tests run it against both client fakes.
+- The response schema is built per request: `clarify` is offered only in Scenario mode when no clarification was given yet, so a second clarification cannot be returned by either provider (BR-004, UX-012).
 - Content the model marks as not stated by the book is returned in `not_from_book` and is never attached to a citation (BR-013, UX-013).
 - Partial answers return `supported`, `open` and `no_rule` (BR-005, UX-007).
-- Model timeout 60 s, request timeout 90 s; no server-side retry beyond the SDK default; the UI Retry resubmits (UX-014).
+- Timeouts: Gemini API call 15 s, then Vertex AI 60 s; Cloud Run request timeout 90 s. Fallback rules are in ADR-007; no other retry; the UI Retry resubmits (UX-014).
 
 ## Data and security
 
@@ -83,65 +89,70 @@ Request limits: question up to 2000 characters, clarification reply up to 1000, 
 
 | Data | Where | Created | Retained | Deleted |
 | --- | --- | --- | --- | --- |
-| Book PDF | `gs://<project>-corpus/source/` (private) | Owner uploads after BR-012 statement (recorded A2) | Until the owner deletes it | Owner deletes object; versioning keeps noncurrent copies 30 days |
-| Index | `gs://<project>-corpus/index/<pdf-sha256>-<utc>/` + `index/current` pointer | Ingest job | Last 3 versions (lifecycle rule) | Older versions by lifecycle |
-| Saved entry | Firestore `entries/{id}`: question, answer, citation (chapter, section, page, chunk IDs), created_at, updated_at | Save (UX-008) | Until the owner deletes (no expiry, UX-018) | Hard delete (UX-017); see PITR note |
-| Question, answer not saved | Request memory only | Ask | Not stored; not logged | Ends with the request (AC-008, UX-009) |
-| Access key | Secret Manager `access-key` | Owner adds a version | Latest enabled version | Rotation disables the old version |
-| Logs | Cloud Logging `_Default` (30 days) | Request metadata, status, latency, token counts | 30 days | Automatic |
+| Book PDF | `gs://<project>-corpus/source/` (private), both environments | Owner uploads and names the edition and printing (BR-014) after the BR-012 statement (recorded A2) | Until the owner deletes it | Owner deletes object; versioning keeps noncurrent copies 30 days |
+| Index | `gs://<project>-corpus/index/<pdf-sha256>-<utc>/` + `index/current` pointer; manifest records edition, embedding model, provider and parity result | Ingest job | Last 3 versions (lifecycle rule) | Older versions by lifecycle |
+| Saved entry | Firestore `entries/{id}`: question, answer, citation list (chapter, section, page, chunk IDs), created_at, updated_at | Save (UX-008) | Until the owner deletes (no expiry, UX-018) | Hard delete (UX-017); final, no PITR |
+| Question, answer not saved | Request memory only in the app; React state only in the browser (no localStorage) | Ask | Not stored or logged by the app; see provider note | Ends with the request and page (AC-008, UX-009) |
+| Gemini API key | Secret Manager `gemini-api-key` in each project | Owner adds a version | Latest enabled version | Rotation disables the old version |
+| Logs | Cloud Logging `_Default` (30 days) | Request metadata, status, provider, latency, token counts | 30 days | Automatic |
 
-Logging rule: the app never logs request or response bodies, questions, answers or the key. Cloud Run request logs hold method, path and status only (the key travels in a URL fragment and a cookie, neither of which is logged).
+Logging rule: the app never logs request or response bodies, questions, answers or keys.
 
-PITR note: Firestore point-in-time recovery (7 days) is enabled in production so an accidental bulk delete or bad deploy can be recovered. A deleted entry is gone from the app and from storage reads immediately, but remains recoverable by the project owner for up to 7 days. This is an owner decision (open question 3); disabling PITR makes deletion final at the cost of data recovery.
+Deletion and recovery: point-in-time recovery is off in both environments, so a deleted entry is gone immediately and permanently (owner answer). There is no scheduled export. The only recovery for saved entries is a manual `gcloud firestore export` the owner may take before a risky change; without one, lost entries cannot be restored. Database delete protection and the Terraform destroy guard stay on so infrastructure changes cannot remove the database.
 
-Vertex AI note: questions and retrieved passages are sent to Vertex AI in the owner's project (covered by the A2 owner statement). Vertex AI does not use the data for training; it may hold transient caches. If the owner requires zero data retention at the provider, the project-level caching opt-out is applied in bootstrap (open question 4).
+### Privacy and provider data use (ADR-007)
 
-### Identity and access (ADR-004, RK-A)
+- Free Gemini API (first choice): questions and the retrieved book passages are sent to Google's Gemini API free tier. Under its terms Google may use this content to improve its products, and human reviewers may read it. The owner explicitly accepted this on 2026-12-01. This goes beyond the A2 statement (which covered sending passages to an external model): licensed book text may be kept and used by the provider. The residual copyright and confidentiality risk stays with the owner; no legal conclusion is drawn. BR-009 (generic names, no confidential records) remains the control for what the owner types.
+- Paid Vertex AI (fallback): content is not used for training. Vertex AI data caching is turned off in both projects (owner answer), so Vertex keeps no prompt cache.
+- AC-008 and UX-009 cover the app's own storage; the provider-side retention of the free tier is an owner-accepted exception, not app storage.
 
-- Owner: private link `https://<service-url>/#k=<key>`. The UI posts the fragment key to `/api/session`, receives a cookie (`HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=30 days`) holding the key, and removes the fragment from the address bar. The key is 256 bits of randomness, compared in constant time. All `/api/*` routes except `/api/session` require the cookie.
-- Rotation: add a new Secret Manager version, disable the old one, deploy a new revision; the old link and cookies stop working.
-- This keeps the owner's choice (BR-015, no sign-in) and makes the link revocable. It does not prove identity: anyone holding the link or cookie has full access. The alternative, Identity-Aware Proxy limited to the owner's Google account, removes that exposure but adds a Google sign-in. The owner decides at this gate (open question 1).
-- Workloads use service accounts, no keys: runtime SA (Firestore user, corpus read, Vertex user, read of `access-key`), ingest SA (corpus write, Vertex user). CI uses Workload Identity Federation (ADR-005).
+### Identity and access (ADR-004)
+
+- IAP, native on Cloud Run (no load balancer): the service has `iap_enabled = true`; `roles/iap.httpsResourceAccessor` is granted on the service to `user:${var.owner_email}` (Terraform variable, never hard-coded) and to the CI deployer service account for the smoke test; `roles/run.invoker` is granted only to the IAP service agent. No `allUsers` binding.
+- The app checks `X-Goog-Authenticated-User-Email` against `ALLOWED_PRINCIPALS` (owner email and deployer SA, from Terraform) and returns 403 otherwise. Only IAP can invoke the service, so the header cannot come from anyone else; the check guards against an IAM misconfiguration.
+- Bootstrap verification: native Cloud Run IAP must work for the owner's account type in a project with or without an organisation. If it needs a custom OAuth client (likely for a personal Google account with no organisation), the owner creates the consent screen and client in the console (an account action). The client secret goes into IAP settings, never into Terraform state or the repo. If native IAP cannot serve the owner's account at all, the fallback is an external HTTPS load balancer with a serverless NEG and IAP. That costs roughly 18 USD a month for the forwarding rule alone, over the 5 EUR budget, so it needs an owner decision (open question 1).
+- Workloads use service accounts, no keys: runtime SA (Firestore user, corpus read, Vertex user, read of `gemini-api-key`), ingest SA (corpus write, Vertex user, read of `gemini-api-key`). CI uses Workload Identity Federation (ADR-005).
 
 ### Threat model (factory-threat-modeling)
 
-Assets: saved entries (confidentiality, integrity), book text (licensed content), access key, GCP spend, deployment pipeline and Terraform state. Trust boundaries: browser to Cloud Run (public internet), Cloud Run to Vertex AI/Firestore/GCS (Google IAM), GitHub Actions to GCP (OIDC federation), owner workstation to GCP (owner IAM). Likelihood and impact are qualitative for a single-user personal tool with low failure cost (A13).
+Assets: saved entries (confidentiality, integrity), book text (licensed content), Gemini API key, GCP spend, deployment pipeline and Terraform state. Trust boundaries: browser to IAP and Cloud Run (public internet), Cloud Run to Gemini API (API key over the internet), Cloud Run to Vertex AI/Firestore/GCS (Google IAM), GitHub Actions to GCP (OIDC federation), owner workstation to GCP (owner IAM). Likelihood and impact are qualitative for a single-user personal tool with low failure cost (A13).
 
 | # | Scenario | Boundary | Impact | Likelihood | Mitigation and verification | Residual |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | Link or cookie leaks (forwarded, shoulder-surfed, browser sync); holder reads, edits or deletes entries, extracts book passages, runs up spend | Internet to Cloud Run | Medium | Low | Revocable key; daily ask cap (`ask_daily_limit`, default 200) with max 1 instance; no export; Referrer-Policy no-referrer; key in fragment not URL path. Test: 401 without/with wrong cookie; rotation test in dev | Accepted by owner or replaced by IAP (Q1) |
-| T2 | Key brute force | Internet | Medium | Very low | 256-bit key, constant-time compare, Cloud Run rate of failed attempts visible in logs | Negligible |
-| T3 | Prompt injection in the question makes the model ignore grounding or invent citations | Browser to model | Medium (misleading advice, BR-013) | Medium | Citations resolved server-side from retrieved IDs only; structured output; out-of-book content labelled; owner verifies every answer (rubric). Test: fake model returns unknown IDs and is rejected; trial probes | Model may still paraphrase wrongly; caught by owner verification (BR-010) |
-| T4 | Stored or model text renders as script (XSS) | Browser | Medium | Low | UI uses `textContent` only; CSP `default-src 'self'; frame-ancestors 'none'`; no inline script. Test: entry containing `<script>` renders as text (Playwright) | Low |
-| T5 | Cross-site request changes entries (CSRF) | Browser | Medium | Low | SameSite=Strict cookie; API accepts only `application/json`. Test: form-encoded POST rejected | Low |
+| T1 | Someone other than the owner reaches the app | Internet to IAP | Medium | Very low | IAP with only the owner and the deployer SA as accessors; invoker only the IAP service agent; app principal check. Test: unauthenticated request gets the IAP redirect; another Google account gets 403; `get-iam-policy` shows no `allUsers` | Owner Google account compromise |
+| T2 | Deployer SA used to read or change entries | GitHub to GCP | Medium | Low | WIF bound to one branch ref; smoke test only reads and asks; actions pinned by SHA | The SA has app access so the smoke test can run (accepted) |
+| T3 | Prompt injection in the question makes the model ignore grounding or invent citations | Browser to model | Medium (misleading advice, BR-013) | Medium | Citations resolved server-side from retrieved IDs only, for both providers; structured output; out-of-book content labelled; owner verifies every answer (rubric). Test: fake model returns unknown IDs and is rejected, for each provider fake; trial probes | Model may still paraphrase wrongly; caught by owner verification (BR-010) |
+| T4 | Stored or model text renders as script (XSS) | Browser | Medium | Low | React text rendering; `dangerouslySetInnerHTML` banned by ESLint (`react/no-danger`); CSP `default-src 'self'; frame-ancestors 'none'` (Vite output has no inline script). Test: entry containing `<script>` renders as text (Vitest and Playwright) | Low |
+| T5 | Cross-site request changes entries (CSRF) through the IAP session | Browser | Medium | Low | API accepts only `application/json` and rejects a foreign `Origin`. Test: form-encoded and cross-origin POST rejected | Low |
 | T6 | Corpus bucket or state bucket made public | GCP | High (licensed text, state) | Low | Uniform access, public access prevention enforced in Terraform; trivy config scan in CI | Low |
-| T7 | Stolen CI credentials deploy or change infrastructure | GitHub to GCP | High | Low | No SA keys; WIF provider conditions bind dev deployer to `refs/heads/development`, prod deployer to `refs/heads/main`, planner read-only; actions pinned by SHA; exact-head human gates | Deployer SA is powerful inside its project (needed for Terraform) |
-| T8 | Dependency or image compromise | Build | High | Low | `uv.lock` with hashes, pip-audit, trivy image scan, base image pinned by digest, Dependabot | Low |
-| T9 | Spend exhaustion or denial of service | Internet | Low to medium (A13, BR-016) | Low | Max instances 1, concurrency 8, daily cap, billing report after trial (AC-014); budget alert once the owner sets the ceiling (A9) | Best effort availability accepted (BR-016) |
-| T10 | Data kept beyond selection (logs, caches) | Cloud Run, Vertex AI | Low | Medium | No body logging (test asserts no question text in captured logs); Vertex caching opt-out if required (Q4) | Provider-side transient caches unless opted out |
-| T11 | Secret values in Terraform state | Terraform | High | Low | Terraform creates the secret container only; the value is added by the owner with `gcloud`; state bucket private and versioned | Low |
+| T7 | Stolen CI credentials deploy or change infrastructure | GitHub to GCP | High | Low | No SA keys; WIF provider conditions bind dev deployer to `refs/heads/development`, prod deployer to `refs/heads/main`, planner read-only; exact-head human gates | Deployer SA is powerful inside its project (needed for Terraform) |
+| T8 | Dependency or image compromise (Python or npm) | Build | High | Low | `uv.lock` with hashes and `package-lock.json` with `npm ci`; pip-audit, `npm audit --audit-level=high`, trivy image scan; base images pinned by digest; Dependabot for pip, npm and actions; Node only in the build stage | Low |
+| T9 | Spend growth (fallback to paid Vertex, loops, retries) | Cloud Run to Vertex | Low to medium (A13, BR-016) | Low | IAP stops outside callers; max instances 1, concurrency 8, daily ask cap; budget alert at 5 EUR per month; provider recorded per ask | Budget alerts but does not cap (BR-011) |
+| T10 | Book passages and questions kept and used by the free-tier provider | Cloud Run to Gemini API | Medium (licensed text, owner questions) | Certain when the free tier answers | Owner accepted (ADR-007); BR-009 rule for inputs; Vertex fallback has caching off | Accepted by the owner |
+| T11 | Gemini API key leaks and is abused | Secret Manager, logs | Low (free-tier quota only) | Low | Key in Secret Manager, never logged or sent to the browser; key restricted to the Generative Language API in an unbilled project; rotation by new secret version | Low |
+| T12 | Secret values in Terraform state | Terraform | High | Low | Terraform creates secret containers only; values (Gemini key, any OAuth client secret) are added by the owner outside Terraform; state bucket private and versioned | Low |
 
 ### Twelve-factor assessment (factory-twelve-factor-app)
 
 | Factor | Decision |
 | --- | --- |
-| Codebase, dependencies | One repo, one image; `uv.lock` with hashes |
-| Config | Environment variables from Terraform; key from Secret Manager; no config in code |
-| Backing services | Firestore, GCS, Vertex AI addressed by env config |
-| Build, release, run | Image built once per development commit, identified by digest, promoted unchanged to production (ADR-006) |
-| Processes | Stateless; index is a read-only cache loaded at start; no sessions on the server |
+| Codebase, dependencies | One repo, one image; `uv.lock` and `package-lock.json` |
+| Config | Environment variables from Terraform; Gemini API key from Secret Manager; no config in code; the React build has no environment-specific config (same-origin API) |
+| Backing services | Firestore, GCS, Gemini API, Vertex AI addressed by env config |
+| Build, release, run | Image (with built UI) built once per development commit, identified by digest, promoted unchanged to production (ADR-006) |
+| Processes | Stateless; index is a read-only cache loaded at start; the only in-memory state is the daily cap counter and the free-tier backoff flag (both safe to lose) |
 | Port binding, concurrency | uvicorn on `$PORT`; horizontal scaling not needed (max 1 instance is a cost and cap decision, not a correctness need) |
 | Disposability | Startup loads index (target under 10 s), SIGTERM handled by uvicorn |
-| Dev/prod parity | Same image and Terraform in two projects; only tfvars differ |
+| Dev/prod parity | Same image, Terraform and real book in two projects; only tfvars differ. Local development: Vite dev server proxies `/api` to uvicorn |
 | Logs | JSON to stdout, metadata only |
 | Admin processes | Ingest is a Cloud Run job from the same image |
 
 ## Architecture models
 
-- Component: [component-archivist.puml](component-archivist.puml) (ADR-001, ADR-002, ADR-003)
-- Class (domain and contract types): [class-archivist.puml](class-archivist.puml) (ADR-002, ADR-003)
-- Sequence (access, ask with one clarification, save, edit, delete): [sequence-archivist-ask-and-save.puml](sequence-archivist-ask-and-save.puml) (ADR-002, ADR-004)
-- Deployment (two projects, CI, Terraform state): [deployment-archivist.puml](deployment-archivist.puml) (ADR-005, ADR-006), with the phase's Archify visual [deployment-archivist.archify.html](deployment-archivist.archify.html)
+- Component: [component-archivist.puml](component-archivist.puml) (ADR-001, ADR-002, ADR-003, ADR-004, ADR-007)
+- Class (domain and contract types): [class-archivist.puml](class-archivist.puml) (ADR-002, ADR-003, ADR-007)
+- Sequence (IAP access, ask with one clarification and provider fallback, save, edit, delete): [sequence-archivist-ask-and-save.puml](sequence-archivist-ask-and-save.puml) (ADR-002, ADR-004, ADR-007)
+- Deployment (two projects, IAP, CI, Terraform state, budget): [deployment-archivist.puml](deployment-archivist.puml) (ADR-004, ADR-005, ADR-006), with the phase's Archify visual [deployment-archivist.archify.html](deployment-archivist.archify.html)
 
 PlantUML is not installed here, so the sources were not rendered; this is recorded in the PR.
 
@@ -149,129 +160,144 @@ PlantUML is not installed here, so the sources were not rendered; this is record
 
 | NFR | Target | Source | Verification |
 | --- | --- | --- | --- |
-| Answer latency | Warm ask p95 under 20 s; cold start adds under 10 s; leaves the owner over 90 s of the 2 min budget for checking | BR-010, AC-012 | Timed in dev smoke and the trial |
-| Citation validity | 100 percent of shown answers carry a resolvable chapter, section and page | BR-002, AC-002, UX-006 | Unit tests on resolution; owner check in trial |
-| Grounding | Only book passages used; out-of-book content labelled | BR-007, BR-013, AC-005, AC-009 | Contract tests with fake model; trial probes |
-| Retention | Only saved entries persist; no question or answer in logs | BR-006, AC-008, UX-009 | Emulator test counts documents; log-capture test |
-| Accessibility | WCAG 2.2 AA; no serious axe violations | UX-020 | Playwright + axe in CI; manual keyboard pass |
+| Answer latency | Warm ask p95 under 20 s; cold start adds under 10 s; a free-tier failure adds at most 15 s before fallback; leaves the owner over 60 s of the 2 min budget for checking | BR-010, AC-012 | Timed in dev smoke and the trial |
+| Citation validity | 100 percent of shown answers carry a resolvable chapter, section and printed page | BR-002, AC-002, UX-006 | Unit tests on resolution for both providers; owner check in trial |
+| Grounding | Only book passages used; out-of-book content labelled | BR-007, BR-013, AC-005, AC-009 | Contract tests with fake models; trial probes |
+| Retention | Only saved entries persist in the app; no question or answer in logs or browser storage | BR-006, AC-008, UX-009 | Emulator test counts documents; log-capture test; Playwright checks storage is empty |
+| Access | Only the owner's Google account | BR-008, BR-015 | IAP checks in dev and prod |
+| Accessibility | WCAG 2.2 AA; no serious axe violations | UX-020 | jsx-a11y lint; Playwright + axe in CI; manual keyboard pass |
+| UI weight | Initial JS bundle under 200 KB gzip (React plus app; no UI library) | BR-008 (computer with internet), UX-010 | Vite build report in CI |
 | Availability | Best effort, no SLA, no uptime check | BR-016, AC-020 | Absence of uptime check and SLA |
-| Cost | Scale to zero; expected low single-digit USD per month at a few uses a week (not measured yet) | BR-011, AC-014 | Billing report after trial |
+| Cost | Scale to zero, free Gemini API first; budget alert at 5 EUR per month | BR-011, AC-014 | Billing report after trial; budget alerts |
 | Scale | One user, under 200 entries, about 3000 chunks | BR-006, BR-008 | Not load tested (not needed) |
-| Security | Threat model mitigations above | BR-015, RK-A | CI security jobs and tests listed below |
+| Security | Threat model mitigations above | BR-015 | CI security jobs and tests listed below |
 
 ## Test strategy (factory-test-strategy-design)
 
-Highest risks: wrong or invented citations, answers that go beyond the book, retention beyond selection, and access exposure. Answer quality itself is only measurable by the owner trial; automated tests prove the contracts around the model with a fake model, and the trial proves quality.
+Highest risks: wrong or invented citations, answers that go beyond the book, mixing embedding spaces on fallback, retention beyond selection, and access exposure. Answer quality itself is only measurable by the owner trial; automated tests prove the contracts around the models with fakes, and the trial proves quality. UI states are tested twice on purpose: Vitest + Testing Library proves each component renders each state from a given API result (fast, many cases), and Playwright proves the real built app against the real FastAPI app with a fake model (fewer, journey-level cases).
 
 | AC / UX | Test | Level | Environment / artifact | Expected evidence |
 | --- | --- | --- | --- | --- |
-| AC-002, AC-016, UX-006 | Citation resolution keeps only retrieved IDs; `answered_*` without valid ID becomes `no_passage`; citation line format | Unit | CI, fake model | pytest results |
-| AC-016, BR-014 | Ingest of a generated fictional PDF with outline and page labels yields correct chapter, section, page per chunk | Integration | CI fixture PDF (fictional text, BR-009) | pytest results |
-| AC-003, UX-005 | Each Study form sends its form instruction and renders the result | Unit + E2E | CI, fake model | pytest, Playwright |
-| AC-004, AC-005, UX-012 | `clarify` offered only on first Scenario call; second call schema excludes it; UI shows one clarification | Unit + E2E | CI, fake model | pytest, Playwright |
-| AC-006, UX-007 | Partial result renders supported, open and no-rule line | E2E | CI, fake model | Playwright |
-| AC-009, UX-011 | Out-of-scope and no-passage show notice, no answer, citation or Save | E2E | CI, fake model | Playwright |
-| AC-007, UX-008 | Save stores exactly question, answer, citation | Integration | Firestore emulator | pytest reads stored doc |
-| AC-008, UX-009 | Ask without save leaves zero documents; no question text in captured logs | Integration | Firestore emulator, log capture | pytest |
-| AC-017, UX-016, UX-017, UX-018 | Edit refuses empty values and citation changes; delete removes the doc; no expiry fields or TTL policy exist | Integration + E2E | Emulator, Playwright | pytest, Playwright, Terraform has no TTL |
-| UX-015 | Empty, one and many entries listed newest first | E2E | CI | Playwright |
-| UX-001, UX-002, AC-010 | No sign-in, share or export controls; examples fictional | E2E | CI | Playwright DOM scan |
-| UX-004, UX-010, UX-014 | Empty question blocked client and server side; loading state; forced 502 shows alert and Retry keeps text | E2E + unit | CI | Playwright, pytest |
-| UX-020 | axe on each screen and state; keyboard-only ask, save, edit, delete | E2E + manual | CI; manual on dev | Playwright report; recorded manual pass |
-| BR-015, T1, T2, T5 | 401 without or with wrong cookie; JSON-only; key rotation invalidates old cookie | Unit + dev check | CI; dev after rotation | pytest; dev evidence |
-| T4 | Entry with markup renders as text | E2E | CI | Playwright |
+| AC-002, AC-016, UX-006 | Citation resolution keeps only retrieved IDs; `answered_*` without valid ID becomes `no_passage`; citation line format; run with the Gemini API fake and the Vertex fake | Unit (pytest) | CI, fake models | pytest results |
+| ADR-007 | Fallback on 429, quota, 5xx and timeout for generation and embeddings; no fallback on 400; backoff skips the free tier until reset; query embedding never crosses providers unless the manifest records a passed parity check | Unit (pytest) | CI, fake models | pytest results |
+| AC-016, BR-014 | Ingest of a generated fictional PDF with outline and printed page labels yields correct chapter, section, page per chunk; a PDF without page labels fails ingest with a clear message | Integration | CI fixture PDF (fictional text, BR-009) | pytest results |
+| AC-003, UX-005 | Each Study form sends its form value and renders the result | Unit (pytest, Vitest) + E2E | CI, fake model | pytest, Vitest, Playwright |
+| AC-004, AC-005, UX-012 | `clarify` offered only on first Scenario call; second call schema excludes it; UI shows one clarification then no more | Unit (pytest, Vitest) + E2E | CI, fake model | pytest, Vitest, Playwright |
+| AC-006, UX-007, UX-013 | Partial result renders supported, open and no-rule line; `not_from_book` in its labelled block without citation | Component (Vitest) + E2E | CI | Vitest, Playwright |
+| AC-009, UX-011 | Out-of-scope and no-passage show notice, no answer, citation or Save | Component (Vitest) + E2E | CI, fake model | Vitest, Playwright |
+| AC-007, UX-008 | Save stores exactly question, answer, citation; status announced; button becomes "Saved" | Integration + component | Firestore emulator; Vitest | pytest reads stored doc; Vitest |
+| AC-008, UX-009 | Ask without save leaves zero documents; no question text in captured logs; reload empties the Ask screen and browser storage holds nothing | Integration + E2E | Emulator, log capture, Playwright | pytest, Playwright |
+| AC-017, UX-016, UX-017, UX-018 | Edit refuses empty values and citation changes; delete dialog (Cancel default focus, Escape closes, focus return); delete removes the doc; no TTL | Integration + component + E2E | Emulator, Vitest, Playwright | pytest, Vitest, Playwright, Terraform has no TTL |
+| UX-015 | Empty, one and many entries listed newest first | Component + E2E | CI | Vitest, Playwright |
+| UX-001, UX-002, AC-010 | No in-app sign-in, share or export controls; examples fictional and fill without submitting | Component + E2E | CI | Vitest, Playwright DOM scan |
+| UX-003, UX-004, UX-010, UX-014 | Mode radiogroup keyboard operable; empty question blocked client and server side with inline message and focus return; loading state disables Ask with `aria-busy`; forced 502 shows alert and Retry keeps text | Component + E2E + unit | CI | Vitest, Playwright, pytest |
+| UX-020 | jsx-a11y lint; axe on each screen and state; keyboard-only ask, save, edit, delete | Static + E2E + manual | CI; manual on dev | ESLint, Playwright report; recorded manual pass |
+| BR-015, T1, T5 | Missing or unlisted identity header gets 403; JSON-only and Origin check | Unit | CI | pytest |
+| T1 (deployed) | Unauthenticated request redirected to Google sign-in; a second Google account refused; IAM shows no `allUsers` | Manual + scripted | Dev after first deploy | Recorded evidence |
+| T4 | Entry with markup renders as text; no `dangerouslySetInnerHTML` | Static + component + E2E | CI | ESLint, Vitest, Playwright |
+| Contract drift | Generated TypeScript types from `openapi.yaml` are current (`npm run gen:api && git diff --exit-code`); FastAPI schema matches the contract | Static | CI | Job log |
 | Infrastructure | `terraform fmt -check`, `validate`, `tflint`, trivy config; plan reviewed on PR | Static | CI | Job logs, plan comment |
-| Deployment | Candidate smoke: `/healthz` 200 with index version, session with key, `GET /api/entries` 200, one fixed generic `POST /api/ask` returns a valid status | Smoke | Candidate revision tag URL in each env | Workflow log |
-| AC-001, AC-012, AC-013, AC-002, AC-005, AC-006, AC-009 | Owner trial: 10 questions, 5 scenarios, rubric | Manual | Production (or dev, owner's choice) with the real book index; image digest recorded | Owner scoring sheet (outside the app) |
+| Deployment | Candidate smoke through IAP with the deployer SA identity: `/` returns the React shell, `/healthz` 200 with index version, `GET /api/entries` 200, one fixed generic `POST /api/ask` returns a valid status and a provider | Smoke | Candidate revision tag URL in each env | Workflow log |
+| AC-001, AC-012, AC-013, AC-002, AC-005, AC-006, AC-009 | Owner trial: 10 questions, 5 scenarios, rubric; the provider per answer is recorded | Manual | Production (or dev, owner's choice) with the real book index; image digest recorded | Owner scoring sheet (outside the app) |
 | AC-014 | Spend reported after trial | Manual | Billing report | Owner record |
 
-Commands (implementation provides them; missing checks keep work incomplete): `uv run ruff check . && uv run ruff format --check .` (lint, includes bandit rules), `uv run pytest` (unit, integration with emulator), `uv run pytest tests/e2e` (Playwright, axe), `docker build .` (build), `uv run pip-audit` and `trivy image` / `trivy config infra` (security), `terraform fmt -check -recursive infra && terraform -chdir=infra/app validate && tflint --chdir infra/app` (terraform).
+Commands (implementation provides them; missing checks keep work incomplete):
+- Lint: `uv run ruff check . && uv run ruff format --check .` (includes bandit rules); `npm --prefix web run lint` (ESLint) and `npm --prefix web run format:check` (Prettier).
+- Typecheck: `npm --prefix web run typecheck` (`tsc --noEmit`, strict).
+- Test: `uv run pytest` (unit, integration with emulator); `npm --prefix web test -- --run` (Vitest); `uv run pytest tests/e2e` (Playwright against the built UI, axe).
+- Build: `npm --prefix web ci && npm --prefix web run build`; `docker build .`.
+- Security: `uv run pip-audit`; `npm --prefix web audit --audit-level=high`; `trivy image <image>`; `trivy config infra`.
+- Terraform: `terraform fmt -check -recursive infra && terraform -chdir=infra/app validate && tflint --chdir infra/app`.
 
-Coverage limits: no automated check of answer truth against the real book (the trial does that); no load test; Vertex behaviour is faked in CI and exercised only in smoke and trial.
+Coverage limits: no automated check of answer truth against the real book (the trial does that); no load test; both providers are faked in CI and exercised only in smoke and trial; the embedding parity check runs at ingest against the real providers; no cross-browser matrix (Chromium only; the owner uses a desktop browser).
 
 ## CI and delivery
 
-GitHub Actions, `permissions: contents: read` by default, `id-token: write` only on jobs that federate to GCP. Actions pinned by commit SHA.
+GitHub Actions, `permissions: contents: read` by default, `id-token: write` only on jobs that federate to GCP. Actions pinned by commit SHA. Node and Python versions pinned in `web/.nvmrc` and `.python-version`.
 
 | Workflow | Trigger | Jobs (required check names) |
 | --- | --- | --- |
-| `ci.yml` | `pull_request` to `development`, `epic/**`, `main` | `lint`, `test` (unit + emulator + e2e), `build`, `security`, `terraform` |
+| `ci.yml` | `pull_request` to `development`, `epic/**`, `main` | `lint` (ruff, ESLint, Prettier), `typecheck` (tsc), `test` (pytest + emulator, Vitest, Playwright e2e), `build` (Vite build, docker build), `security` (pip-audit, npm audit, trivy image and config), `terraform` |
 | `terraform-plan.yml` | `pull_request` touching `infra/**` | `plan-dev` (and `plan-prod` on PRs into `main`): planner SA, `-lock=false`, plan summary posted to the PR with destroy actions highlighted |
 | `deploy-dev.yml` | `push` to `development` | build and push `sha-<commit>` to dev Artifact Registry, `terraform apply` dev, deploy candidate, smoke, shift traffic |
 | `deploy-prod.yml` | `push` to `main` | resolve the development commit (`HEAD^2` of the promotion merge), copy that digest from dev to prod registry, `terraform apply` prod, deploy candidate, smoke, shift traffic |
 | `repository-checks` (factory) | existing | `workflow-lint`, `tracked-build-output` |
 
-Artifact identity: OCI image digest `sha256:...` built from one development commit; the tag `sha-<40-char commit>` is a lookup, the digest is what is deployed. The production promotion PR records the digest. Promotion PRs must use a merge commit so `HEAD^2` is the reviewed development commit; otherwise the workflow fails before deploying.
+Artifact identity: OCI image digest `sha256:...` built from one development commit (it contains the built UI); the tag `sha-<40-char commit>` is a lookup, the digest is what is deployed. The production promotion PR records the digest. Promotion PRs must use a merge commit so `HEAD^2` is the reviewed development commit; otherwise the workflow fails before deploying.
 
-`.gitignore` for the stack (added by implementation): `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `dist/`, `*.egg-info/`, `.terraform/`, `*.tfstate*`, `tfplan`, `*.tfvars` except committed `*.tfvars.example`, `test-results/`, `playwright-report/`, `.archify/`. `.terraform.lock.hcl` is committed.
+`.gitignore` for the stack (added by implementation): `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `dist/`, `*.egg-info/`, `node_modules/`, `web/dist/`, `coverage/`, `*.tsbuildinfo`, `.vite/`, `.terraform/`, `*.tfstate*`, `tfplan`, `*.tfvars` except committed `*.tfvars.example`, `test-results/`, `playwright-report/`, `.archify/`. `uv.lock`, `web/package-lock.json` and `.terraform.lock.hcl` are committed. The factory `tracked-build-output` check must treat `web/dist/` and `node_modules/` as build output.
 
 ## Deployment and operations
 
 | Concern | Development | Production |
 | --- | --- | --- |
-| GCP project | `archivist-dev-<suffix>` (owner creates, links billing) | `archivist-prod-<suffix>` |
+| GCP project | `dev-archivist` (Terraform default; owner creates, links billing) | `prod-archivist` |
 | Trigger | Human-approved merge into `development` | Human-approved production PR merged into `main` |
-| Corpus | Real book index ingested by the owner (A2 covers storage), or the fictional fixture if the owner prefers to keep one copy | Real book index |
-| Firestore PITR | Off | On, 7 days (Q3) |
-| Region | `europe-west1` (variable; Q5) | same |
+| Corpus | Real book, ingested by the owner | Real book, ingested by the owner |
+| Firestore PITR | Off | Off (deleted means gone) |
+| Vertex AI data caching | Off | Off |
+| Region | `europe-west1` | `europe-west1` |
+| Access | IAP: owner account and dev deployer SA | IAP: owner account and prod deployer SA |
 
-Deploy mechanism (ADR-006): Terraform owns the service, job, IAM and settings; the image is rolled by `gcloud run deploy --image <digest> --no-traffic --tag cand-<short-sha>`. The candidate's tag URL is smoke-tested; only on success does traffic move with `gcloud run services update-traffic --to-revisions=<new>=100`, and the ingest job image is updated to the same digest.
+Deploy mechanism (ADR-006): Terraform owns the service, job, IAP, IAM and settings; the image is rolled by `gcloud run deploy --image <digest> --no-traffic --tag cand-<short-sha>`. The candidate's tag URL is smoke-tested through IAP with the deployer SA identity (token per the Cloud Run IAP programmatic-access procedure, verified at the first deployment); only on success does traffic move with `gcloud run services update-traffic --to-revisions=<new>=100`, and the ingest job image is updated to the same digest.
 
-Health checks: Cloud Run startup probe and liveness on `/healthz` (200 only when the index is loaded). The smoke test is listed in the test strategy.
+Health checks: Cloud Run startup probe and liveness on `/healthz` inside the container (200 only when the index is loaded). The smoke test is listed in the test strategy.
 
 Failure handling and rollback:
-- Smoke fails on the candidate: no traffic moved; workflow fails; production remains on the previous revision; the failing revision is left without traffic for diagnosis. A defect follows triage.
-- Fault found after traffic moved: `gcloud run services update-traffic archivist --to-revisions=<previous-revision>=100` (seconds, no rebuild), then a fix or revert PR through the normal gates. In production this rollback is an emergency step recorded in the release record; the follow-up fix uses the hotfix process.
+- Smoke fails on the candidate: no traffic moved; workflow fails; the environment remains on the previous revision; the failing revision is left without traffic for diagnosis. A defect follows triage.
+- Fault found after traffic moved (API or UI, since both ship in one image): `gcloud run services update-traffic archivist --to-revisions=<previous-revision>=100` (seconds, no rebuild), then a fix or revert PR through the normal gates. In production this rollback is an emergency step recorded in the release record; the follow-up fix uses the hotfix process. Hashed asset names mean a rolled-back revision serves its own matching UI.
 - Bad index: move `index/current` back to the previous version and roll a new revision (`gcloud run services update archivist --update-env-vars INDEX_REFRESH=<utc>`); old index versions are retained (last 3).
-- Data: Firestore PITR restore in production (`gcloud firestore databases restore` or export from a PITR timestamp) for bulk loss; single entries are not restored by design (no undo, BR-006) unless the owner asks.
-- Schema migration: none in this design; entries are schemaless documents with a `schema_version: 1` field so a later change can migrate in place.
+- Free Gemini API unavailable or out of quota: automatic fallback to Vertex AI (ADR-007); no operator action. Both failing gives the UI Error state.
+- IAP misconfiguration locks the owner out: the owner fixes the IAM binding with their own `gcloud` (break-glass) and the fix follows in Terraform.
+- Data: saved entries cannot be restored after deletion or loss (PITR off, no scheduled export). The owner may run `gcloud firestore export gs://<project>-corpus/exports/<utc>` before a risky change; that export is the only recovery path.
+- Schema migration: none in this design; entries carry `schema_version: 1` so a later change can migrate in place.
 - Infrastructure failure: see Terraform recovery.
 
-Observation: Cloud Run metrics (request count, 5xx, latency, instance count) and logs in each project; no uptime check or SLA (BR-016, AC-020). Operations reviews them; a budget alert is added once the owner sets the recurring ceiling (A9, AC-014).
+Observation: Cloud Run metrics (request count, 5xx, latency, instance count), logs with the provider per ask, and the budget alert in each project; no uptime check or SLA (BR-016, AC-020).
 
-Re-ingest (new PDF printing or embedding model): owner uploads, runs `gcloud run jobs execute archivist-ingest --region <r> --wait`, checks the job log (chunk count, outline coverage), then rolls a revision. A new source (TOGAF) is a separate architecture change and repeats the trial (AC-018).
+Re-ingest (new PDF printing or embedding model): owner uploads, runs `gcloud run jobs execute archivist-ingest --region europe-west1 --args=--edition="<edition and printing>" --wait`, checks the job log (chunk count, outline coverage, page-label coverage, provider and parity result), then rolls a revision. A new source (TOGAF) is a separate architecture change and repeats the trial (AC-018).
 
 ## Terraform for cloud (ADR-005)
 
-Layout: `infra/bootstrap/` (once per environment, applied by the owner) and `infra/app/` (both environments, applied by CI). Environment selection by `-backend-config=env/<env>.backend.hcl` and `-var-file=env/<env>.tfvars`. Terraform `>= 1.6`, `hashicorp/google` pinned with `.terraform.lock.hcl`.
+Layout: `infra/bootstrap/` (once per environment, applied by the owner) and `infra/app/` (both environments, applied by CI). Environment selection by `-backend-config=env/<env>.backend.hcl` and `-var-file=env/<env>.tfvars`. Terraform `>= 1.6`, `hashicorp/google` pinned with `.terraform.lock.hcl` at a version that supports `iap_enabled` on `google_cloud_run_v2_service`.
+
+Variables: `project_id` (defaults `dev-archivist` / `prod-archivist` via the env tfvars), `region` (default `europe-west1`), `owner_email` (no default, never hard-coded), `billing_account_id`, `budget_amount` (default `5`), `budget_currency` (default `EUR`, must equal the billing account currency or the budget is refused), `gemini_api_model_id`, `vertex_model_id`, `embedding_model_id`, `ask_daily_limit` (default 200).
 
 Managed resources:
-- Bootstrap (per project): state bucket `<project>-tfstate` (versioning, uniform access, public access prevention, noncurrent versions kept 30 days); Workload Identity pool and GitHub OIDC provider with `attribute_condition` on `assertion.repository == "issacamara/archivist"`; service accounts `deployer` (WIF principal restricted to the env's branch ref) and `planner` (any ref of this repo, read-only); required API enablement. Bootstrap state lives in the same bucket under `bootstrap/` after `terraform init -migrate-state`.
-- App: `google_project_service` set; Artifact Registry repo (cleanup keeps 10 recent images); corpus bucket (private, versioning, lifecycle); Firestore Native `(default)` database with delete protection and PITR per env; Secret Manager secret `access-key` (no version); runtime and ingest service accounts with `google_project_iam_member` and resource-level bindings only (never `google_project_iam_policy`); `google_cloud_run_v2_service` (min 0, max 1, concurrency 8, 1 vCPU, 1 GiB, startup probe, `deletion_protection = true`, `ignore_changes` on image, traffic and client fields); `allUsers` invoker (required by no-sign-in access; the app enforces the key); `google_cloud_run_v2_job` for ingest; in prod, reader on the dev Artifact Registry repo for the prod deployer (digest promotion).
+- Bootstrap (per project, owner credentials): state bucket `<project>-tfstate` (versioning, uniform access, public access prevention, noncurrent versions kept 30 days); Workload Identity pool and GitHub OIDC provider with `attribute_condition` on `assertion.repository == "issacamara/archivist"`; service accounts `deployer` (WIF principal restricted to the env's branch ref) and `planner` (any ref of this repo, read-only); required API enablement; `google_billing_budget` for the project at `budget_amount` `budget_currency` per month with alerts at 50, 90 and 100 percent of actual and 100 percent of forecast spend, sent to billing admins. The budget sits in bootstrap because it needs billing-account permissions the CI deployer does not have. Vertex AI data caching off: implementation checks the provider schema (`terraform providers schema -json`) for a cache-config resource; if none exists, bootstrap documents an owner step that sets `disableCache: true` on `projects/<project>/locations/global/cacheConfig` through the Vertex AI REST API, and the first deploy verification reads it back.
+- App: `google_project_service` set; Artifact Registry repo (cleanup keeps 10 recent images); corpus bucket (private, versioning, lifecycle); Firestore Native `(default)` database in `europe-west1` with delete protection and PITR disabled; Secret Manager secret `gemini-api-key` (no version); runtime and ingest service accounts with `google_project_iam_member` and resource-level bindings only (never `google_project_iam_policy`); `google_cloud_run_v2_service` (min 0, max 1, concurrency 8, 1 vCPU, 1 GiB, startup probe, `iap_enabled = true`, `deletion_protection = true`, `ignore_changes` on image, traffic and client fields); `roles/run.invoker` only for the IAP service agent; `google_iap_web_cloud_run_service_iam_member` granting `roles/iap.httpsResourceAccessor` to `user:${var.owner_email}` and the deployer SA; `google_cloud_run_v2_job` for ingest; in prod, reader on the dev Artifact Registry repo for the prod deployer (digest promotion).
 
 State, access, locking: GCS backend `bucket = <project>-tfstate`, `prefix = app` (or `bootstrap`); GCS native locking; versioned objects for recovery. State access: deployer SA (object admin), planner SA (object viewer, plans with `-lock=false`), owner. No secret values in state.
 
-Credentials: GitHub Actions authenticate with `google-github-actions/auth` via WIF; no SA keys anywhere. The owner uses their own `gcloud` login for bootstrap and break-glass.
+Credentials: GitHub Actions authenticate with `google-github-actions/auth` via WIF; no SA keys anywhere. The owner uses their own `gcloud` login for bootstrap and break-glass. The Gemini API key is created by the owner in Google AI Studio in a separate project without billing (a billed project is charged at paid rates rather than the free tier, per current Gemini API billing rules; verified at bootstrap), restricted to the Generative Language API, and stored as a version of `gemini-api-key` in each environment project.
 
 Review and apply: a PR touching `infra/**` gets `fmt`, `validate`, `tflint`, trivy config and a speculative plan posted to the PR; the reviewer checks destroy and IAM changes. The human merge decision approves that head. After merge, `deploy-dev.yml` (or `deploy-prod.yml`) runs `terraform plan -out=tfplan` and `terraform apply tfplan` with the deployer SA; the apply refuses to continue if the plan contains a destroy of the Firestore database, corpus bucket or state bucket (guard step on `terraform show -json`), which then needs an explicit human change.
 
-Infrastructure verification: after apply, `terraform plan -detailed-exitcode` returns 0 (no drift), the service URL answers `/healthz`, and IAM spot checks (`gcloud run services get-iam-policy`) show only the expected invoker.
+Infrastructure verification: after apply, `terraform plan -detailed-exitcode` returns 0 (no drift), the service answers through IAP for the deployer SA, an unauthenticated request is redirected to sign-in, and `gcloud run services get-iam-policy` shows only the IAP service agent as invoker.
 
-Recovery: failed apply leaves the lock released by Terraform; a stuck lock is removed with `terraform force-unlock <id>` by the owner after confirming no apply runs. Corrupt state is restored from the previous object version in the state bucket. Deleted protected resources are blocked by `deletion_protection` and the destroy guard. Lost WIF configuration is re-applied from `infra/bootstrap` by the owner.
+Recovery: failed apply leaves the lock released by Terraform; a stuck lock is removed with `terraform force-unlock <id>` by the owner after confirming no apply runs. Corrupt state is restored from the previous object version in the state bucket. Deleted protected resources are blocked by `deletion_protection` and the destroy guard. Lost WIF or IAP configuration is re-applied from `infra/bootstrap` or `infra/app` by the owner.
 
-Prerequisites the owner performs (account actions an agent must not take): create the two projects and link billing; run bootstrap with their own credentials; add the `access-key` secret version; upload the PDF; run the first ingest.
+Prerequisites the owner performs (account actions an agent must not take): create `dev-archivist` and `prod-archivist` (or available IDs if taken) and link billing; create the unbilled AI Studio project and Gemini API key; create an OAuth consent screen and client if IAP requires one; run bootstrap with their own credentials (including the budget and, if needed, the Vertex cache step); add the `gemini-api-key` secret version; upload the PDF and name its edition and printing; run the first ingest in each environment.
 
 ## Decisions and approval
 
 | ADR | Decision | Main alternative rejected |
 | --- | --- | --- |
-| [ADR-001](adr/ADR-001-cloud-run-single-service.md) | One Python container on Cloud Run serving UI and API, scale to zero | Separate static hosting plus API; GKE; App Engine |
-| [ADR-002](adr/ADR-002-grounded-answers-in-memory-retrieval.md) | Vertex embeddings with an in-memory index loaded from GCS; Gemini structured output; server-side citations | Vertex Vector Search, pgvector, whole-book long context |
-| [ADR-003](adr/ADR-003-firestore-saved-entries.md) | Firestore Native for saved entries | Cloud SQL, JSON object in GCS |
-| [ADR-004](adr/ADR-004-access-by-secret-link.md) | Revocable secret link and cookie (proposed; owner decides RK-A) | IAP with Google sign-in; plain unprotected URL |
-| [ADR-005](adr/ADR-005-terraform-projects-state-and-identity.md) | Two projects, GCS state with locking, WIF, bootstrap by owner | One project with prefixes; SA keys |
+| [ADR-001](adr/ADR-001-cloud-run-single-service.md) | One container on Cloud Run: FastAPI (Python 3.12) API serving a React + TypeScript + Vite UI, scale to zero (FastAPI and React owner-confirmed) | Separate static hosting; Next.js/SSR; GKE; App Engine |
+| [ADR-002](adr/ADR-002-grounded-answers-in-memory-retrieval.md) | Embeddings with an in-memory index loaded from GCS; structured output; server-side citations | Vertex Vector Search, pgvector, whole-book long context |
+| [ADR-003](adr/ADR-003-firestore-saved-entries.md) | Firestore Native for saved entries, PITR off | Cloud SQL, JSON object in GCS |
+| [ADR-004](adr/ADR-004-access-by-iap.md) | Google sign-in through native Cloud Run IAP, owner account only (owner-confirmed) | Secret link; load balancer with IAP |
+| [ADR-005](adr/ADR-005-terraform-projects-state-and-identity.md) | Two projects, GCS state with locking, WIF, bootstrap by owner, budget in bootstrap | One project with prefixes; SA keys |
 | [ADR-006](adr/ADR-006-digest-promotion-verify-before-traffic.md) | Build once, promote digest, smoke candidate before traffic, traffic rollback | Rebuild per env; Terraform-managed image; Cloud Deploy |
+| [ADR-007](adr/ADR-007-free-gemini-api-with-vertex-fallback.md) | Free Gemini API first, paid Vertex AI fallback, one embedding space per index (owner-confirmed) | Vertex only; Gemini API only |
 
 Approval: Pending. The human architecture gate records the decision against the PR head SHA. Downstream orchestration and stack implementation wait for it.
 
 ## Open questions
 
-1. RK-A (owner, this gate): accept the revocable secret link (ADR-004, default) or require IAP with the owner's Google account?
-2. BR-014 (owner): exact edition and printing; whether the citation page is the PDF page label (default) or the physical page index. Checked on a sample at first ingest.
-3. Firestore PITR in production (owner): on for 7 days (default, recoverability) or off (deletion final immediately)?
-4. Vertex AI data caching opt-out (owner): apply zero data retention at project level? Default: not applied; transient provider caching accepted under A2.
-5. Region (owner): `europe-west1` default; confirm or name a region for data residency.
-6. Dev corpus (owner): real book in dev (default) or fictional fixture only.
-7. Recurring cost ceiling after the trial (A9): adds a billing budget alert in Terraform.
-8. Project IDs and billing account (owner): needed before bootstrap.
-9. Branch protection: on a free private repository the human gates are advisory (operating guide); recorded, not solved here.
+1. IAP for the owner's account (owner, at bootstrap): is the owner's Google account a personal account or in a Workspace organisation, and are the projects in an organisation? Native Cloud Run IAP may need a custom OAuth client; if it cannot serve the account, the load-balancer fallback costs more than the 5 EUR budget and needs an owner decision.
+2. Gemini API free tier location terms (owner): the Gemini API terms have limited free (unpaid) services for users in the EEA, Switzerland and the UK. If that applies to the owner, the free tier may not be usable and every call goes to paid Vertex AI. To be checked against the current terms before the trial.
+3. BR-014 (owner, at upload): exact edition and printing of the PDF.
+4. Recurring cost ceiling after the trial (A9): the 5 EUR budget alert is set now; the owner may change `budget_amount` after the trial. Budget scope: one budget per project (default), so the total alert level across both projects is 10 EUR; say if a single 5 EUR budget across both projects is wanted.
+5. Project IDs `dev-archivist` and `prod-archivist` are global; if taken, the owner picks available IDs and sets them in the env tfvars.
+6. Branch protection: on a free private repository the human gates are advisory (operating guide); recorded, not solved here.
