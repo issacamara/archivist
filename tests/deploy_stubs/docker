@@ -3,6 +3,11 @@ import sys, json, os
 a = sys.argv[1:]
 st = os.environ["SIM_STATE"]; sc = json.load(open(st + "/scenario.json"))
 open(os.environ["SIM_CALLS"], "a").write("docker " + " ".join(a) + "\n")
+if a[:3] == ["buildx", "imagetools", "create"]:  # prod promotion: copy by digest, never build
+    if sc.get("fail") == "copy": sys.exit(1)
+    src = a[-1]; assert "@sha256:" in src and "--tag" in a, a
+    json.dump({"ref": a[a.index("--tag") + 1], "digest": sc.get("copied_digest", src.split("@")[1])}, open(st + "/copied.json", "w"))
+    sys.exit(0)
 assert a[:2] == ["buildx", "build"] and "--push" in a
 mf = a[a.index("--metadata-file") + 1]
 d = sc.get("digest", "ok")
