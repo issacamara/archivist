@@ -175,6 +175,7 @@ jobs:
           gated=$(jq -r .gated "$RUNNER_TEMP/summary.json")
           {
             printf '### Terraform plan: %s\n\n' "$TF_ENV"
+            # shellcheck disable=SC2016 # backticks are literal Markdown
             printf '**%s to add, %s to change, %s to destroy, %s to replace.** Speculative (`-lock=false`) with the read-only planner SA.\n\n' "$add" "$chg" "$des" "$rep"
             if [ "$((des + rep))" -gt 0 ]; then
               printf '> [!WARNING]\n> **Destroy or replace actions. Review before approving:**\n>\n'
@@ -186,6 +187,7 @@ jobs:
             if [ -n "$gated" ]; then
               printf 'Not a real destroy (secrets-gated, see note):\n%s\n\n' "$gated"
             fi
+            # shellcheck disable=SC2016 # backticks are literal Markdown
             printf '_Secrets note: plans run with `secrets_ready=false` and no `iap_oauth_client_id` so the planner never reads Secret Manager. Once `secrets_ready` is true in the applied state, this plan shows the IAP settings as removed and `GEMINI_API_KEY` as removed from the Cloud Run service; the real apply plan keeps them._\n\n'
             printf '<details><summary>Full plan (redacted, truncated to %s characters)</summary>\n\n```text\n' "$limit"
             head -c "$limit" "$RUNNER_TEMP/plan.txt"
@@ -232,6 +234,7 @@ jobs:
           {
             echo "$marker"
             cat out/plan-*.md
+            # shellcheck disable=SC2016 # backticks are literal Markdown
             printf '\n_Head `%s`, [workflow run](%s)._\n' "${HEAD_SHA:0:12}" "$RUN_URL"
           } > full.md
           head -c 62000 full.md > body.md
