@@ -1,0 +1,30 @@
+@startuml component-archivist
+title Archivist components (ADR-001, ADR-002, ADR-003, ADR-004)
+actor Owner
+package "Cloud Run service: archivist (one container)" {
+  component "Web UI\n(static HTML/CSS/JS from prototype)\nUX-001..UX-018, UX-020" as UI
+  component "API (FastAPI)\nsession cookie, validation,\ndaily ask cap" as API
+  component "Answer service\nretrieve, generate, validate citations\nBR-001..BR-005, BR-007, BR-013" as ANS
+  component "Index (in memory)\nchunks + embeddings, cosine top-k\nBR-002, BR-014" as IDX
+  component "Entries store\ncreate, list, edit, delete\nBR-006" as ENT
+}
+component "Ingest job (Cloud Run job,\nsame image)" as ING
+database "Firestore\nentries" as FS
+storage "Cloud Storage\ncorpus bucket\nsource PDF + index versions" as GCS
+cloud "Vertex AI\nGemini + text embeddings" as VAI
+component "Secret Manager\naccess-key" as SM
+
+Owner --> UI : HTTPS, link with #k=key
+UI --> API : JSON over HTTPS\n(same origin, cookie)
+API --> ANS : ask
+ANS --> IDX : top-k passages
+ANS --> VAI : embed question,\ngenerate structured answer
+API --> ENT : save / list / edit / delete
+ENT --> FS : documents
+IDX --> GCS : load current index at startup
+API --> SM : key (env secret)
+ING --> GCS : read PDF, write index
+ING --> VAI : embed chunks
+note bottom of ANS : Citations built by server from\nretrieved chunk IDs only
+note right of API : Nothing from /api/ask is stored or logged
+@enduml

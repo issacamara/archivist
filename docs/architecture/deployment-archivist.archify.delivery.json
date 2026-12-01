@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "b4c3e4d1-ca1a-450f-bd12-64700ad6cd01",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.json",
+  "output": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
+  "specification": {
+    "sha256": "8f61df9ab135894f79d8e0b555a573428424c9910ce746711013c5c83311d30b",
+    "bytes": 10210
+  },
+  "artifact": {
+    "sha256": "5ab8fe059bcd4e18081b38db497d68278b156d7ffa9955dbd296eae0a58f29ef",
+    "bytes": 790710
+  }
+}

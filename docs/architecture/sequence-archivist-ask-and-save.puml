@@ -1,0 +1,63 @@
+@startuml sequence-archivist-ask-and-save
+title Archivist: access, ask with one clarification, save, edit, delete (ADR-002, ADR-004)
+actor Owner
+participant "Web UI" as UI
+participant "API" as API
+participant "Answer service" as ANS
+participant "Index (memory)" as IDX
+participant "Vertex AI" as VAI
+database "Firestore" as FS
+
+== Access (ADR-004) ==
+Owner -> UI : open link /#k=key
+UI -> API : POST /api/session {key}
+alt key valid
+  API --> UI : 204 + HttpOnly SameSite=Strict cookie
+  UI -> UI : remove fragment from address bar
+else key wrong
+  API --> UI : 401
+end
+
+== Ask (Scenario) ==
+Owner -> UI : question, mode=scenario
+UI -> API : POST /api/ask
+API -> API : validate, check daily cap
+API -> ANS : ask(request)
+ANS -> VAI : embed question
+ANS -> IDX : top_k
+ANS -> VAI : generate (schema allows clarify)
+VAI --> ANS : status=clarify
+ANS --> API : clarify + question
+API --> UI : 200 clarify
+Owner -> UI : one reply
+UI -> API : POST /api/ask {clarification}
+API -> ANS : ask(request)
+ANS -> VAI : embed, top_k, generate (schema without clarify)
+VAI --> ANS : status, text, chunk_ids
+ANS -> IDX : resolve(chunk_ids within retrieved set)
+alt answered and >= 1 valid citation
+  ANS --> API : answered_full / answered_partial + citations
+else answered but no valid citation
+  ANS --> API : no_passage
+else out_of_scope / no_passage
+  ANS --> API : notice only
+end
+API --> UI : 200 AskResult (nothing stored, nothing logged)
+alt model failure or timeout
+  API --> UI : 502; UI shows Error with Retry, question kept
+end
+
+== Save, edit, delete (BR-006) ==
+Owner -> UI : Save answer
+UI -> API : POST /api/entries {question, answer, citation_ids}
+API -> IDX : resolve(citation_ids)
+API -> FS : create entry
+API --> UI : 201 entry
+Owner -> UI : Edit question or answer
+UI -> API : PATCH /api/entries/{id}
+API -> FS : update (citation unchanged)
+Owner -> UI : Delete, confirm
+UI -> API : DELETE /api/entries/{id}
+API -> FS : delete document
+API --> UI : 204 (no undo)
+@enduml

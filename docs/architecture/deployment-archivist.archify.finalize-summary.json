@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.json",
+    "sha256": "8f61df9ab135894f79d8e0b555a573428424c9910ce746711013c5c83311d30b",
+    "bytes": 10210
+  },
+  "artifact": {
+    "path": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.html",
+    "sha256": "5ab8fe059bcd4e18081b38db497d68278b156d7ffa9955dbd296eae0a58f29ef",
+    "bytes": 790710
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.finalize.json",
+    "summaryReceipt": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.finalize-summary.json",
+    "browserCheckReceipt": "/Users/issacamara/Developer/archivist-arch/docs/architecture/deployment-archivist.archify.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.0.1",
+    "availableVersion": "3.3.3",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.3",
+    "severity": "normal",
+    "checkedAt": "2026-12-01T07:02:12.930Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.0.1 → 3.3.3. A previous check at 2026-12-01T07:02:12.930Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.3. The installed Skill has not changed; ask to snooze or ignore this reminder.",
+    "eventKey": "archify@sha256:2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3918,
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 2
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "dev-run-gcs",
+            "from": "dev_run",
+            "to": "dev_gcs",
+            "label": "",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "prod-run-gcs",
+            "from": "prod_run",
+            "to": "prod_gcs",
+            "label": "",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "bends": 3,
+          "stretch": 1
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "dev_run → dev_gcs needs 3 bends: move node dev_run or dev_gcs so they share a row or column with matching centers, or sit diagonally with a clear corner.",
+      "prod_run → prod_gcs needs 3 bends: move node prod_run or prod_gcs so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

@@ -1,0 +1,55 @@
+@startuml deployment-archivist
+title Archivist deployment on GCP with Terraform (ADR-005, ADR-006)
+actor Owner
+node "GitHub issacamara/archivist" as GH {
+  artifact "PR checks: lint, test, build,\nsecurity, terraform, plan" as CI
+  artifact "deploy-dev.yml\n(push to development)" as DD
+  artifact "deploy-prod.yml\n(push to main)" as DP
+}
+cloud "GCP project archivist-dev" as DEV {
+  component "WIF provider + deployer SA\n(ref development) + planner SA" as DWIF
+  storage "tfstate bucket\n(versioned, GCS lock)" as DST
+  artifact "Artifact Registry\nimage sha-<commit>" as DAR
+  node "Cloud Run service archivist\ncandidate tag -> 100% traffic" as DRUN
+  node "Cloud Run job archivist-ingest" as DJOB
+  database "Firestore (no PITR)" as DFS
+  storage "corpus bucket" as DGCS
+  component "Secret Manager access-key" as DSM
+  cloud "Vertex AI" as DVAI
+}
+cloud "GCP project archivist-prod" as PROD {
+  component "WIF provider + deployer SA\n(ref main) + planner SA" as PWIF
+  storage "tfstate bucket\n(versioned, GCS lock)" as PST
+  artifact "Artifact Registry\nsame digest" as PAR
+  node "Cloud Run service archivist\ncandidate tag -> 100% traffic" as PRUN
+  node "Cloud Run job archivist-ingest" as PJOB
+  database "Firestore (PITR 7 days)" as PFS
+  storage "corpus bucket" as PGCS
+  component "Secret Manager access-key" as PSM
+  cloud "Vertex AI" as PVAI
+}
+Owner --> PRUN : HTTPS private link
+Owner ..> DEV : bootstrap, secret version,\nPDF upload, ingest (own gcloud)
+Owner ..> PROD : bootstrap, secret version,\nPDF upload, ingest (own gcloud)
+CI ..> DWIF : OIDC, read-only plan
+DD --> DWIF : OIDC (development ref)
+DD --> DAR : build once, push
+DD --> DST : terraform apply (locked)
+DD --> DRUN : deploy --no-traffic, smoke, shift
+DP --> PWIF : OIDC (main ref)
+DP --> PAR : copy digest from dev registry
+DAR ..> PAR : same digest, no rebuild
+DP --> PST : terraform apply (locked)
+DP --> PRUN : deploy --no-traffic, smoke, shift
+DRUN --> DFS
+DRUN --> DGCS
+DRUN --> DSM
+DRUN --> DVAI
+PRUN --> PFS
+PRUN --> PGCS
+PRUN --> PSM
+PRUN --> PVAI
+DJOB --> DGCS
+PJOB --> PGCS
+note bottom of PROD : Rollback: update-traffic to previous revision;\nindex rollback: move index/current pointer
+@enduml
