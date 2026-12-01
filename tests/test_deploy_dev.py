@@ -219,6 +219,11 @@ def test_workflow_actions_pinned_and_no_inline_expressions_in_run():
             assert "${{" not in s["run"], s.get("name")
 
 
+def test_image_build_passes_commit_as_build_sha():
+    (build,) = [s for s in load()["jobs"]["deploy"]["steps"] if s.get("id") == "digest"]
+    assert '--build-arg "BUILD_SHA=${GITHUB_SHA}"' in build["run"]
+
+
 def test_unauthenticated_request_must_be_sent_to_google_sign_in():
     def f(unauth):
         return lambda m, p, b, auth=True: fetcher()(m, p, b, auth) if auth else unauth
