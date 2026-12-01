@@ -20,7 +20,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model, model_validator
 
-from archivist.index import Hit, Passage, Retriever
+from archivist import citations
+from archivist.index import Hit, Retriever
 from archivist.models import TRANSIENT_BASE_S, Busy, ConfigError, ModelClient, Rejected
 
 log = logging.getLogger(__name__)
@@ -150,12 +151,6 @@ def build_prompt(
     return "\n".join(parts)
 
 
-def _page(p: Passage) -> str:
-    return (
-        p.page_start if p.page_start == p.page_end else f"{p.page_start}-{p.page_end}"
-    )
-
-
 def build_citations(ids: list[str], hits: list[Hit]) -> list[dict]:
     """Citations from retrieved passages the model named, in retrieval order.
 
@@ -163,15 +158,9 @@ def build_citations(ids: list[str], hits: list[Hit]) -> list[dict]:
     passages sharing chapter, section and page merge into one citation.
     """
     wanted = set(ids)
-    groups: dict[tuple[str, str, str], list[str]] = {}
-    for h in hits:
-        p = h.passage
-        if p.id in wanted and p.page_start.strip():
-            groups.setdefault((p.chapter, p.section, _page(p)), []).append(p.id)
-    return [
-        {"chapter": c, "section": s, "page": pg, "chunk_ids": cids}
-        for (c, s, pg), cids in groups.items()
-    ]
+    return citations.build_citations(
+        [h.passage for h in hits if h.passage.id in wanted]
+    )
 
 
 def _bare(status: str, model: str | None = None, **extra: Any) -> dict:
