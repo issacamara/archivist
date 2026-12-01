@@ -91,7 +91,7 @@ gh variable set DEV_GCP_PROJECT_ID    --body "$P"
 gh variable set DEV_OWNER_EMAIL       --body "<owner-email>"
 ```
 
-Use the `PROD_` prefix for `PROD_GCP_WIF_PROVIDER`, `PROD_GCP_PLANNER_SA`, `PROD_GCP_PROJECT_ID`, `PROD_OWNER_EMAIL` (read by `terraform-plan.yml`). The remaining `PROD_*` variables for deployment: see deploy-prod.yml (issue #22).
+For prod, `terraform-plan.yml` reads `PROD_GCP_WIF_PROVIDER`, `PROD_GCP_PLANNER_SA`, `PROD_GCP_PROJECT_ID`, `PROD_OWNER_EMAIL`, `PROD_TF_EXTRA_VARS`. `deploy-prod.yml` reads `PROD_GCP_WIF_PROVIDER`, `PROD_GCP_DEPLOYER_SA` (the deployer output, same command as the dev one), `PROD_GCP_PROJECT_ID`, `PROD_OWNER_EMAIL`, `PROD_IAP_OAUTH_CLIENT_ID`, `PROD_SECRETS_READY`, `PROD_TF_EXTRA_VARS`, and also `DEV_GCP_PROJECT_ID` (the source registry of the digest copy). Like dev, a missing required variable skips the run with a warning and `PROD_SECRETS_READY` not `true` or `PROD_IAP_OAUTH_CLIENT_ID` unset makes it apply only.
 
 Later, after the secrets exist (section 4, step 4):
 
@@ -127,7 +127,7 @@ Source: `README.md` (App infrastructure, Owner steps), `infra/app/variables.tf`,
    Flipping the flag before step 2 fails the plan because the secret version is missing. The IAP OAuth client secret ends up in Terraform state (T12, accepted; private versioned state bucket).
 4. **Set the repository variables** `DEV_IAP_OAUTH_CLIENT_ID` and `DEV_SECRETS_READY` (section 3) so CI applies the same values; keep local tfvars and variables identical to avoid drift.
 5. **First image deploy.** Merge into `development` (or run `gh workflow run deploy-dev.yml --ref development`). The run: plan with destroy guard, apply, drift check, build and push `sha-<commit>`, deploy the digest with `--no-traffic --tag cand-<sha7>`, smoke through IAP, shift traffic, set the same digest on `archivist-ingest`. Because the serving image is still outside our repository, this is the first deploy: `/healthz` 503 and `/api/ask` `not_ready` are accepted as warnings (SAD first-deploy exception). Read the job summary (digest, candidate and previous revision, smoke, shift, drift exit code).
-6. **First ingest** (section 5), after which `/healthz` returns the index version. Until the running image contains the index loader (issue #14) the app cannot report it.
+6. **First ingest** (section 5), after which `/healthz` returns the index version. The index loader and `/healthz` are in `epic/5` (issue #14) but only reach an environment once the epic is promoted.
 
 If the run only prints warnings and applies nothing, see the variable behaviour at the end of section 3.
 
@@ -160,10 +160,10 @@ Source: `archivist/ingest.py` (`main`, `run`, `embed_with_resume`, `prune`), `in
    gcloud storage ls "gs://$BUCKET/index/"
    ```
    The manifest records edition, `pdf_sha256`, `embedding_model`, `embedding_dims`, `chunk_count`, `pages`, coverage and `created_utc`. The pointer `index/current` is written only after `chunks.jsonl` and `manifest.json` are complete.
-6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. `/healthz` and the index loader are issue #14 (PR #37); see section 6.1.
+6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. `/healthz` and the index loader are issue #14, merged into `epic/5`; see section 6.1.
 7. **Retention.** The job keeps the newest 3 index folders (`index/<sha256>-<utc>/`) and the current one, and deletes older ones after a successful run. After an ingest the bucket therefore holds the new version plus the 2 newest older ones, so there are 2 versions to roll back to (8.3). Separately, the bucket lifecycle rules (`infra/app`) delete a noncurrent copy of an overwritten object (such as `source/<file>.pdf` or `index/current`) after 30 days, or when 3 newer versions of it exist, so the live object plus 2 noncurrent copies remain. Partial embedding progress lives in `work/<key>/` and is deleted after success.
 
-**Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run. The free Gemini daily quota resets at midnight Pacific time, which is 08:00 UTC (09:00 UTC in northern summer when daylight saving applies; the code assumes 08:00, `archivist/models.py`), and any retry-after the app reports is capped at 300 s (`RETRY_AFTER_CAP_S`), so a longer wait than that means waiting for the reset.
+**Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run. The free Gemini daily quota resets at midnight Pacific time, which is 08:00 UTC in winter (PST, UTC-8) and 07:00 UTC in summer (PDT, UTC-7); `archivist/models.py` assumes 08:00, so its estimate is up to an hour late in summer, and any retry-after the app reports is capped at 300 s (`RETRY_AFTER_CAP_S`), so a longer wait than that means waiting for the reset.
 
 **Re-ingest** (a new printing, a new edition text or a changed `embedding_model_id`): repeat steps 1 to 6 (upload the new PDF; remove or choose with `--pdf` so only one PDF is selected). The previous index versions stay available for rollback (the 2 older ones that remain, step 7). A new source book (for example TOGAF) is a separate architecture change that repeats the trial (AC-018).
 
@@ -187,9 +187,9 @@ gcloud iap web get-iam-policy --resource-type=cloud-run --service="$SERVICE" --r
 - **Second Google account refused:** open `$URL` in a private window signed in as a different Google account; expect the IAP access-denied page, not the app. Record performer, time and revision.
 - **No drift:** `cd "$REPO_ROOT/infra/app" && terraform init -backend-config=env/$ENV.backend.hcl && terraform plan -detailed-exitcode -var-file=env/$ENV.tfvars` exits 0.
 
-### 6.1 `/healthz` (issue #14, PR #37)
+### 6.1 `/healthz` (issue #14)
 
-Written against `archivist/api.py` and `archivist/index.py` on branch `issue/14` (head 2b9ff9b, not merged). Before #14 is in the deployed image there is no `/healthz`: the first-deploy smoke then gets 404 instead of the accepted 503 and fails, so **#14 must be deployed first** (it is part of the epic PR). The probe is exempt from the access check but is still behind IAP.
+Written against `archivist/api.py` and `archivist/index.py` as merged into `epic/5` (merge 7770feb, checked at 9ca8fbf). Until the epic is promoted to `development` the deployed image has no `/healthz`: the first-deploy smoke would get 404 instead of the accepted 503 and fail, so **an image containing #14 must be deployed first** (it is part of the epic PR). The probe is exempt from the access check but is still behind IAP.
 
 - 200: `{"status":"ok","index_version","build","edition","chunk_count","embedding_model"}`.
 - 503: `{"status":"not_ready","reason":"<code>"}`, with these reasons and actions:
@@ -239,11 +239,14 @@ After an ingest only the new version and 2 older ones remain, so there are at mo
 
 ```sh
 gcloud storage ls "gs://$BUCKET/index/"
-OLD="<sha256>-<utc>"       # must contain chunks.jsonl and manifest.json
-: "${OLD:?set OLD to a real version name}"
-gcloud storage cat "gs://$BUCKET/index/$OLD/manifest.json" --project "$P" | jq '{embedding_model, embedding_dims, edition, chunk_count}'
-gcloud storage ls "gs://$BUCKET/index/$OLD/"
-printf %s "$OLD" | gcloud storage cp - "gs://$BUCKET/index/current" --project "$P"
+: "${OLD:?export OLD=<sha256>-<utc> first (a version from the listing above)}"
+if gcloud storage cat "gs://$BUCKET/index/$OLD/manifest.json" --project "$P" \
+     | jq '{embedding_model, embedding_dims, edition, chunk_count}' \
+   && gcloud storage ls "gs://$BUCKET/index/$OLD/chunks.jsonl" --project "$P"; then
+  printf %s "$OLD" | gcloud storage cp - "gs://$BUCKET/index/current" --project "$P"
+else
+  echo "ABORT: $OLD is not a complete index version; index/current unchanged" >&2
+fi
 gcloud storage cat "gs://$BUCKET/index/current" --project "$P"
 ```
 
@@ -263,7 +266,7 @@ Traffic is pinned to a named revision by the deploy workflow, so the new revisio
 
 ## 9. Production promotion
 
-Per the SAD (CI and delivery, ADR-006). Everything about the workflow itself (triggers, variables, steps, guards): see deploy-prod.yml (issue #22, PR #39, still in review); the steps below are the SAD description and may be refined by it.
+Per the SAD (CI and delivery, ADR-006). Everything about the workflow itself (triggers, variables, steps, guards): `.github/workflows/deploy-prod.yml` (issue #22, merged into `epic/5` at 9ca8fbf). The steps below follow the SAD and that file; the workflow itself is exercised only at the first production promotion.
 
 1. Prod prerequisites: sections 1 to 4 for `prod` (project, billing, bootstrap, OAuth client, secrets, first staged apply with the prod values). The dev apply must include `prod_deployer_email` so the prod deployer can read the dev Artifact Registry repository (`infra/app` `google_artifact_registry_repository_iam_member.prod_reader`).
 2. Open the promotion PR from `development` into `main`. It must be merged with a **merge commit**, so `HEAD^2` is the reviewed development commit; otherwise the workflow fails before deploying. The PR records the image digest. The owner's human production decision covers that exact PR head.
@@ -341,7 +344,7 @@ Alerts (50, 90, 100 percent actual, 100 percent forecast of 5 EUR a month per pr
 
 ### 10.6 Gemini quota and `busy`
 
-Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Quota resets at 08:00 UTC (09:00 UTC in northern summer) and the reported retry-after is capped at 300 s (section 5). `/api/ask` and `GET /api/entries` behaviour beyond that: see issues #15 and #16. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
+Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Quota resets at midnight Pacific (08:00 UTC in winter, 07:00 UTC in summer; the code assumes 08:00) and the reported retry-after is capped at 300 s (section 5). `/api/ask` and `GET /api/entries` behaviour beyond that: see issues #15 and #16. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
 
 1. **Paid Gemini API (no code, no re-ingest):** create a key in a billed project, add it as a new version of `gemini-api-key`, disable the old version, roll a revision (8.4). The 5 EUR budget then covers spend, and the data-use terms change; the owner decides.
 2. **Vertex AI** (`model_backend = "vertex"`): not implemented yet; the gap is tracked in #40 (see the Vertex follow-up issue). `archivist/models.py` `from_env` accepts only `gemini_api`, and `infra/app` grants no `roles/aiplatform.user`. It needs a code and Terraform change, Vertex model IDs and a re-ingest (ADR-007); raise it as a new issue.
@@ -378,8 +381,8 @@ Items that nothing in the repository can prove until a real run on dev:
 6. The `gcloud run jobs execute --args="--edition=..."` quoting with spaces, and the log line format of section 5.
 7. Firestore export permission on the corpus bucket and the import (10.1); the `gcloud iap web ... binding` flags (10.4).
 8. Free-tier embedding quota for a full book: how often ingest waits or needs a resume (section 5).
-9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision depend on issue #14 (PR #37, not merged); the `/api/ask` and `/api/entries` behaviours on #15 and #16.
-10. Prod values of `deploy-prod.yml` (issue #22) and the first prod promotion, which belong to the later release.
+9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision are in `epic/5` (issue #14) and unproven until an image containing them is deployed; the `/api/ask` and `/api/entries` behaviours are issues #15 and #16.
+10. `deploy-prod.yml` (issue #22, merged) has only static checks; its live behaviour (digest copy, `HEAD^2` resolution, prod smoke) is proven at the first production promotion, which belongs to the later release.
 11. Accepted risks: EEA paid-only clause (T13) and the IAP OAuth client secret in Terraform state (T12).
 
 ## 14. Verified against
@@ -401,8 +404,8 @@ Commit `bfb6ce9` (tip of `epic/5`) unless stated. The docs-only change adds this
 | Paid switch, Vertex not implemented | `docs/architecture/adr/ADR-007-free-gemini-api-primary-and-fallback.md`; `archivist/models.py` `from_env` |
 | Failure handling, recovery, A2 gate | `docs/architecture/sad-archivist.md` (Deployment and operations, Terraform for cloud, Test strategy row AC-015); BRD log row A2 |
 | Hotfix | `docs/operating-guide.md`, Defects and emergencies |
-| `/healthz` fields and reasons, index loaded once at startup (section 6.1) | `origin/issue/14` head 2b9ff9b: `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state`. Depends on PR #37; re-check after merge |
-| Production promotion detail | SAD only; `deploy-prod.yml` (issue #22, PR #39) not yet verified; re-check after merge |
+| `/healthz` fields and reasons, index loaded once at startup (section 6.1) | `epic/5` at 9ca8fbf (merge 7770feb): `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state` |
+| Production promotion detail | `.github/workflows/deploy-prod.yml` on `epic/5` at 9ca8fbf (variable names lines 46 to 56, `HEAD^2` step, configuration check); SAD CI and delivery |
 | Gemini quota reset 08:00 UTC and 300 s cap | `archivist/models.py` (`RETRY_AFTER_CAP_S`, reset at 08:00 UTC); on `epic/5` |
 | Vertex gap | `archivist/models.py` `from_env`; follow-up issue #40 |
 | Not verifiable offline | The `(live run #24)` items and section 13 |
