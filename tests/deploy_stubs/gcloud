@@ -27,6 +27,18 @@ def arg(name):
 
 if a[:2] == ["auth", "configure-docker"]:
     sys.exit(0)
+if a[:4] == ["artifacts", "docker", "images", "describe"]:  # prod promotion lookups
+    ref = a[4]
+    if "/dev-archivist/" in ref:
+        if sc.get("dev_missing"):
+            sys.exit(1)
+        print(json.dumps({"image_summary": {"digest": "sha256:" + "a" * 64}}))
+        sys.exit(0)
+    cp = st + "/copied.json"
+    if not os.path.exists(cp) or json.load(open(cp))["ref"] != ref:
+        sys.exit(1)
+    print(json.dumps({"image_summary": {"digest": json.load(open(cp))["digest"]}}))
+    sys.exit(0)
 if a[:3] == ["run", "services", "describe"]:
     print(json.dumps(svc))
     sys.exit(0)
