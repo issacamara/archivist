@@ -51,3 +51,21 @@ Owner steps, in order:
 Other settings: `owner_email` (required); for dev set `prod_deployer_email` (`deployer@<prod project>.iam.gserviceaccount.com`) so the prod deployer can read the dev repository. If a first apply fails midway, fix the cause and re-run it; Terraform resumes from state.
 
 Notes: the startup probe is TCP, with no HTTP liveness probe, because `/healthz` returns 503 until an index exists (SAD first-deploy exception); readiness of the index is checked by the deploy smoke test. The deployer gets `roles/iam.serviceAccountUser` only on the runtime and ingest accounts. The provider has no write-only argument for the IAP OAuth client secret, so that secret is stored in state (T12, private state bucket). `google-beta` is pinned alongside `google` (both `~> 7.30`) only for `google_project_service_identity`, which is beta-only. Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/app init -backend=false && terraform -chdir=infra/app validate`, `tflint --chdir infra/app`, `trivy config infra/app`.
+
+## Deploy dev workflow (`.github/workflows/deploy-dev.yml`)
+
+Runs on `push` to `development` (and `workflow_dispatch`, which only does anything on that branch). One job federates to the dev project through Workload Identity as the `deployer` SA (the only job with `id-token: write`) and runs, in order: `terraform plan -out` of `infra/app` with a destroy guard (fails if the plan deletes or replaces the Firestore database or a storage bucket), `terraform apply` of that saved plan, a `plan -detailed-exitcode` drift check (must exit 0), build and push of `sha-<commit>` with the digest captured, `gcloud run deploy --image <repo>@<digest> --no-traffic --tag cand-<short-sha>`, a smoke test of the candidate tag URL through IAP, and only then `update-traffic --to-revisions=<new>=100` plus the same digest on the `archivist-ingest` job. A failing smoke leaves traffic on the previous revision (it is pinned first); a failure while shifting rolls traffic back to it. The job summary and job outputs (`digest`, `revision`, `previous_revision`, `candidate_url`) are the evidence record for the deployment verification issue. Logic is in `scripts/deploy_dev.py`, tested by `tests/test_deploy_dev.py`.
+
+Repository variables (Settings, Secrets and variables, Actions, Variables; same naming as the Terraform plan workflow; none is a secret). If a required one is unset the workflow skips with a warning and applies nothing:
+
+| Variable | Value |
+| --- | --- |
+| `DEV_GCP_WIF_PROVIDER` | `workload_identity_provider` output of `infra/bootstrap` |
+| `DEV_GCP_DEPLOYER_SA` | `deployer_service_account_email` output (this is the deployer, not the planner SA) |
+| `DEV_GCP_PROJECT_ID` | dev project ID |
+| `DEV_OWNER_EMAIL` | owner Google account (IAP accessor) |
+| `DEV_IAP_OAUTH_CLIENT_ID` | IAP OAuth client ID (public); also the ID-token audience of the smoke test |
+| `DEV_SECRETS_READY` | `true` after the secret versions exist (staged apply above); until then only `terraform apply` runs and image build, deploy and smoke are skipped with a warning |
+| `DEV_TF_EXTRA_VARS` (optional) | JSON object of other non-secret `infra/app` variables, as for the plan workflow |
+
+First deploy: the serving revision still runs the placeholder image, so the smoke test accepts `/healthz` 503 and `/api/ask` `not_ready` (documented SAD exception) and records it as a warning; every later deploy is strict. `/api/ask` `busy` is always a warning. The smoke ID token is issued to the deployer SA by the `google-github-actions/auth` ID-token mode with the OAuth client ID as audience; that mechanism and the IAP access of candidate tag URLs are confirmed only on the first real run (ADR-006). Manual rollback after a shift: `gcloud run services update-traffic archivist --region europe-west1 --to-revisions=<previous revision>=100` (the previous revision is in the job summary). The `dev` GitHub environment is created on first run; add required reviewers there if a manual gate is wanted.
