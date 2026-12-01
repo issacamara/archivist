@@ -132,11 +132,12 @@ function Answered({ result, req }: { result: AskResult; req: AskRequest }) {
         <button type="button" onClick={copy}>
           Copy citation
         </button>
+        {/* aria-disabled (not disabled) so focus stays on the button after it is used */}
         <button
           type="button"
           className="primary"
-          disabled={save === "saving" || save === "saved"}
-          onClick={onSave}
+          aria-disabled={save === "saving" || save === "saved"}
+          onClick={() => save !== "saving" && save !== "saved" && onSave()}
         >
           {save === "saved" ? (
             <>
@@ -187,6 +188,7 @@ function Clarify({
         type="text"
         id="cr"
         ref={input}
+        maxLength={1000}
         aria-invalid={empty || undefined}
         aria-describedby={empty ? "cr-err" : undefined}
       />
