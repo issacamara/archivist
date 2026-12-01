@@ -1,0 +1,54 @@
+"""Fakes for archivist.models, reusable by other modules' tests.
+
+Script outcomes per model id; an outcome is a JSON string / vector list (returned) or an
+exception (raised). The last outcome repeats once the script is exhausted.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from archivist.models import ModelClient
+
+PRIMARY, FALLBACK, EMBED = "primary-model", "fallback-model", "embed-model"
+
+
+class FakeTransport:
+    def __init__(self, script=None):
+        self.script = {k: list(v) for k, v in (script or {}).items()}
+        self.calls = []  # (kind, model, timeout)
+
+    def _next(self, kind, model, timeout):
+        self.calls.append((kind, model, timeout))
+        outcomes = self.script.get(model) or ['{"text": "ok"}']
+        out = outcomes.pop(0) if len(outcomes) > 1 else outcomes[0]
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    def generate(self, model, prompt, schema, timeout):
+        return self._next("generate", model, timeout)
+
+    def embed(self, model, texts, timeout):
+        out = self._next("embed", model, timeout)
+        return out if out != '{"text": "ok"}' else [[0.1, 0.2] for _ in texts]
+
+    def count(self, model):
+        return sum(1 for _, m, _ in self.calls if m == model)
+
+
+class FakeClock:
+    def __init__(self, start=None):
+        self.t = start or datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+    def __call__(self):
+        return self.t
+
+    def advance(self, seconds):
+        self.t += timedelta(seconds=seconds)
+
+
+def make_client(script=None, clock=None):
+    transport = FakeTransport(script)
+    client = ModelClient(
+        transport, PRIMARY, FALLBACK, EMBED, now=clock or FakeClock(), rand=lambda: 1.0
+    )
+    return client, transport
