@@ -5,10 +5,18 @@ name: Deploy prod
 # smoked through IAP and only then does traffic move. Runs only on main: the prod deployer SA is pinned to that
 # ref in infra/bootstrap. Logic lives in scripts/deploy_prod.py and scripts/deploy_dev.py (unit-tested in
 # tests/test_deploy_prod.py, live path with stub binaries in tests/test_deploy_prod_live.py).
+# Emergency hotfix (operating guide): workflow_dispatch on main with hotfix_commit builds that commit once into the
+# prod registry instead of promoting a dev image; everything after the image is the same guarded path.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      hotfix_commit:
+        description: 'Emergency hotfix only: full 40-character SHA of a commit already merged into main. Leave empty to re-run a promotion.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -31,7 +39,8 @@ jobs:
       id-token: write
     outputs:
       dev_commit: ${{ steps.dev.outputs.dev_commit }}
-      digest: ${{ steps.copy.outputs.digest }}
+      hotfix_commit: ${{ steps.hotfixcheck.outputs.hotfix_commit }}
+      digest: ${{ steps.copy.outputs.digest || steps.hotfix.outputs.digest }}
       revision: ${{ steps.candidate.outputs.revision }}
       previous_revision: ${{ steps.prev.outputs.revision }}
       candidate_url: ${{ steps.candidate.outputs.url }}
@@ -54,17 +63,28 @@ jobs:
       # 'true' only after the owner added the secret versions (staged apply, README).
       SECRETS_READY: ${{ vars.PROD_SECRETS_READY }}
       EXTRA_VARS: ${{ vars.PROD_TF_EXTRA_VARS }}
+      # Untrusted input: only ever used through the environment and validated before any other use.
+      HOTFIX_COMMIT: ${{ inputs.hotfix_commit }}
     steps:
-      # Two commits deep: HEAD and both parents of the promotion merge.
+      # Promotion: two commits deep (HEAD and both parents of the merge). Hotfix: full history, to prove
+      # the commit is an ancestor of main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ env.HOTFIX_COMMIT == '' && 2 || 0 }}
           persist-credentials: false
 
-      # First step after checkout and before any GCP step: a squash, rebase or plain push has no HEAD^2.
+      # First step after checkout and before any GCP step: a squash, rebase or plain push has no HEAD^2, and
+      # main's tree must equal the development tree.
       - name: Resolve development commit (HEAD^2)
         id: dev
+        if: env.HOTFIX_COMMIT == ''
         run: python3 scripts/deploy_prod.py dev-commit
+
+      # Hotfix counterpart, same position: a 40-hex SHA that is an ancestor of main's HEAD, else nothing runs.
+      - name: Validate hotfix commit
+        id: hotfixcheck
+        if: env.HOTFIX_COMMIT != ''
+        run: python3 scripts/deploy_prod.py hotfix-commit
 
       - name: Check configuration
         id: cfg
@@ -97,16 +117,24 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         if: steps.cfg.outputs.configured == 'true'
 
-      # Read-only, before anything is applied: the dev image of the promoted commit must exist.
+      # Read-only, before anything is applied: the dev image of the promoted commit must exist AND carry the
+      # verified-<commit> tag that deploy-dev adds after smoke and traffic shift (sha-<commit> alone is not enough).
       - name: Look up the dev image digest
         id: devdigest
-        if: steps.cfg.outputs.deploy == 'true'
+        if: steps.cfg.outputs.deploy == 'true' && env.HOTFIX_COMMIT == ''
         env:
           DEV_COMMIT: ${{ steps.dev.outputs.dev_commit }}
         run: |
           set -euo pipefail
           src="${REGION}-docker.pkg.dev/${DEV_PROJECT_ID}/archivist/archivist"
-          gcloud artifacts docker images describe "${src}:sha-${DEV_COMMIT}" --project "$DEV_PROJECT_ID" --format=json > "$RUNNER_TEMP/dev-image.json"
+          if ! gcloud artifacts docker images describe "${src}:verified-${DEV_COMMIT}" --project "$DEV_PROJECT_ID" --format=json > "$RUNNER_TEMP/dev-image.json"; then
+            if gcloud artifacts docker images describe "${src}:sha-${DEV_COMMIT}" --project "$DEV_PROJECT_ID" --format=json > /dev/null; then
+              echo "::error::The dev image of ${DEV_COMMIT} exists only as sha-${DEV_COMMIT}: it was never marked verified-${DEV_COMMIT} (its dev deploy has not finished, failed smoke or rolled back). Wait for or fix the dev deploy of that exact commit, then re-run."
+            else
+              echo "::error::No dev image for ${DEV_COMMIT}: the dev deploy of that exact development tip has not built it (yet). Wait for it, then re-run."
+            fi
+            exit 1
+          fi
           python3 scripts/deploy_prod.py image-digest "$RUNNER_TEMP/dev-image.json" >/dev/null
           echo "src=${src}" >> "$GITHUB_OUTPUT"
 
@@ -151,7 +179,7 @@ jobs:
       # carry the same digest as the dev image, otherwise nothing is deployed.
       - name: Copy the dev digest to the prod registry
         id: copy
-        if: steps.cfg.outputs.deploy == 'true'
+        if: steps.cfg.outputs.deploy == 'true' && env.HOTFIX_COMMIT == ''
         env:
           DEV_COMMIT: ${{ steps.dev.outputs.dev_commit }}
           SRC: ${{ steps.devdigest.outputs.src }}
@@ -166,11 +194,31 @@ jobs:
           python3 scripts/deploy_prod.py same-digest "$SRC_DIGEST" "$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT" | tail -n1)"
           echo "repo=${repo}" >> "$GITHUB_OUTPUT"
 
+      # Hotfix only: no dev image exists. Build the commit once, with the deploy-dev build command, straight into
+      # the prod registry (exists after the apply), from a separate worktree so main's Terraform and scripts stay.
+      - name: Build the hotfix commit into the prod registry
+        id: hotfix
+        if: steps.cfg.outputs.deploy == 'true' && env.HOTFIX_COMMIT != ''
+        env:
+          HOTFIX: ${{ steps.hotfixcheck.outputs.hotfix_commit }}
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          repo="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/archivist/archivist"
+          git worktree add --detach "$RUNNER_TEMP/hotfix-src" "$HOTFIX"
+          docker buildx build --push --provenance=false \
+            --build-arg "BUILD_SHA=${HOTFIX}" \
+            --tag "${repo}:sha-${HOTFIX}" \
+            --label "org.opencontainers.image.revision=${HOTFIX}" \
+            --metadata-file "$RUNNER_TEMP/build.json" "$RUNNER_TEMP/hotfix-src"
+          python3 scripts/deploy_dev.py parse-digest "$RUNNER_TEMP/build.json" >/dev/null
+          echo "repo=${repo}" >> "$GITHUB_OUTPUT"
+
       - name: Record serving revision and pin traffic to it
         id: prev
         if: steps.cfg.outputs.deploy == 'true'
         env:
-          REPO: ${{ steps.copy.outputs.repo }}
+          REPO: ${{ steps.copy.outputs.repo || steps.hotfix.outputs.repo }}
         run: |
           set -euo pipefail
           gcloud run services describe "$SERVICE" --region "$REGION" --project "$GCP_PROJECT_ID" --format=json > "$RUNNER_TEMP/before.json"
@@ -187,7 +235,7 @@ jobs:
         id: candidate
         if: steps.cfg.outputs.deploy == 'true'
         env:
-          IMAGE: ${{ steps.copy.outputs.repo }}@${{ steps.copy.outputs.digest }}
+          IMAGE: ${{ steps.copy.outputs.repo || steps.hotfix.outputs.repo }}@${{ steps.copy.outputs.digest || steps.hotfix.outputs.digest }}
         run: |
           set -euo pipefail
           tag="cand-${GITHUB_SHA:0:7}"
@@ -229,7 +277,7 @@ jobs:
         if: steps.cfg.outputs.deploy == 'true'
         env:
           REVISION: ${{ steps.candidate.outputs.revision }}
-          IMAGE: ${{ steps.copy.outputs.repo }}@${{ steps.copy.outputs.digest }}
+          IMAGE: ${{ steps.copy.outputs.repo || steps.hotfix.outputs.repo }}@${{ steps.copy.outputs.digest || steps.hotfix.outputs.digest }}
         run: |
           set -euo pipefail
           gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$GCP_PROJECT_ID" --to-revisions="${REVISION}=100"
@@ -247,7 +295,8 @@ jobs:
         if: always() && steps.cfg.outputs.configured == 'true'
         env:
           DEV_COMMIT: ${{ steps.dev.outputs.dev_commit }}
-          DIGEST: ${{ steps.copy.outputs.digest }}
+          HOTFIX: ${{ steps.hotfixcheck.outputs.hotfix_commit }}
+          DIGEST: ${{ steps.copy.outputs.digest || steps.hotfix.outputs.digest }}
           REVISION: ${{ steps.candidate.outputs.revision }}
           PREVIOUS: ${{ steps.prev.outputs.revision }}
           FIRST_DEPLOY: ${{ steps.prev.outputs.first_deploy }}
@@ -264,8 +313,9 @@ jobs:
             echo "| Item | Value |"
             echo "| --- | --- |"
             echo "| Promotion commit (main) | \`${GITHUB_SHA}\` |"
-            echo "| Development commit (HEAD^2) | \`${DEV_COMMIT:-unresolved}\` |"
-            echo "| Image digest (copied, not rebuilt) | \`${DIGEST:-not promoted}\` |"
+            echo "| Development commit (HEAD^2) | \`${DEV_COMMIT:-n/a}\` |"
+            echo "| Hotfix commit (built once into prod) | \`${HOTFIX:-n/a}\` |"
+            echo "| Image digest (copied from dev, or built for a hotfix) | \`${DIGEST:-not promoted}\` |"
             echo "| Candidate revision | \`${REVISION:-none}\` |"
             echo "| Previous revision | \`${PREVIOUS:-none}\` |"
             echo "| First deploy (503 smoke exception) | ${FIRST_DEPLOY:-n/a} |"

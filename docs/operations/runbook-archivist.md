@@ -266,11 +266,11 @@ Traffic is pinned to a named revision by the deploy workflow, so the new revisio
 
 ## 9. Production promotion
 
-Per the SAD (CI and delivery, ADR-006). Everything about the workflow itself (triggers, variables, steps, guards): `.github/workflows/deploy-prod.yml` (issue #22, merged into `epic/5` at 9ca8fbf). The steps below follow the SAD and that file; the workflow itself is exercised only at the first production promotion.
+Per the SAD (CI and delivery, ADR-006). Everything about the workflow itself (triggers, variables, steps, guards): `.github/workflows/deploy-prod.yml` (issue #22 merged into `epic/5` at 9ca8fbf; hotfix path and integrity checks from issue #43). The steps below follow the SAD and that file; the workflow itself is exercised only at the first production promotion.
 
-1. Prod prerequisites: sections 1 to 4 for `prod` (project, billing, bootstrap, OAuth client, secrets, first staged apply with the prod values). The dev apply must include `prod_deployer_email` so the prod deployer can read the dev Artifact Registry repository (`infra/app` `google_artifact_registry_repository_iam_member.prod_reader`).
-2. Open the promotion PR from `development` into `main`. It must be merged with a **merge commit**, so `HEAD^2` is the reviewed development commit; otherwise the workflow fails before deploying. The PR records the image digest. The owner's human production decision covers that exact PR head.
-3. On the push to `main`, `deploy-prod.yml` resolves the development commit, copies that digest from the dev registry to prod (no rebuild), applies Terraform with the destroy guard, deploys a no-traffic candidate, smokes it through IAP, shifts traffic and updates the ingest job image. Read its job summary for digest and revisions.
+1. Prod prerequisites: sections 1 to 4 for `prod` (project, billing, bootstrap, OAuth client, secrets, first staged apply with the prod values). Create the GitHub environment `prod` (Settings, Environments) with required reviewers and a deployment-branch rule limited to `main`, as for `dev`; the workflow would otherwise create it unprotected on the first run. The branch rule matches the prod WIF binding to `refs/heads/main`. The dev apply must include `prod_deployer_email` so the prod deployer can read the dev Artifact Registry repository (`infra/app` `google_artifact_registry_repository_iam_member.prod_reader`).
+2. Open the promotion PR from `development` into `main`. It must be merged with a **merge commit** (squash and rebase fail at `HEAD^2` by design), and a plain two-parent merge: a third parent (octopus) is rejected. `main`'s tree must equal the development tip's tree, so every hotfix on `main` must already be merged back into `development`; otherwise the run fails before any GCP call and the error names both trees (fix: merge `main` into `development`, wait for its dev deploy, promote again). **Before merging, wait for the `deploy-dev` run of the exact development tip to finish green**: it adds the `verified-<sha>` tag after smoke and traffic shift, and the prod lookup requires that tag (an image that only has `sha-<sha>`, or no image yet, fails with a clear error before anything is applied; wait or fix the dev deploy, then re-run `deploy-prod` via `workflow_dispatch` on `main`). The PR records the image digest. The owner's human production decision covers that exact PR head.
+3. On the push to `main`, `deploy-prod.yml` resolves the development commit, looks up `verified-<dev commit>` in the dev registry and copies that digest to prod (no rebuild, `--prefer-index=false` keeps the single-manifest digest that deploy-dev built with `--provenance=false`), applies Terraform with the destroy guard, deploys a no-traffic candidate, smokes it through IAP, shifts traffic and updates the ingest job image. Read its job summary for digest and revisions.
 4. The owner uploads the PDF and runs the first prod ingest (section 5 with `ENV=prod`, A2 confirmation included), rolls a revision (8.4), and runs the IAP checks (section 6).
 5. Prod rollback is 8.1 to 8.4 with the prod project; treat it as an emergency (section 11).
 
@@ -353,6 +353,13 @@ Both generation models and the embedding model are on the free tier. When the pr
 
 Follow `docs/operating-guide.md`, section "Defects and emergencies": branch from `main` in a dedicated worktree, smallest fix plus regression test, PR into `main`, required checks and QA, exact-head human production decision, deploy and verify with the documented rollback (section 8), then a linked follow-up PR into `development` with its own merge decision and checks.
 
+Deploying the merged hotfix (the promotion path cannot: the hotfix head has no dev image):
+
+1. Merge the hotfix PR into `main` after the exact-head human production decision. Note the hotfix commit SHA (full 40 characters; the merge commit or the last commit of a rebase merge, any commit that is an ancestor of `main`'s HEAD and contains the fix).
+2. Run the workflow: `gh workflow run deploy-prod.yml --ref main -f hotfix_commit=<40-hex sha>` (Actions, Deploy prod, Run workflow, branch `main`). Any other branch skips the job; a SHA that is not 40 lowercase hex characters or not an ancestor of `main` fails before any GCP step.
+3. The run skips `HEAD^2` and the dev lookup, then applies the same plan with destroy guard, builds that commit once into the prod registry (same build command as deploy-dev), and runs the pin, no-traffic candidate, IAP smoke, shift and rollback as for a promotion. The job summary records the hotfix commit and the image digest; keep it as the verification record. A failing smoke moves no traffic; roll back after a shift as in 8.1.
+4. Open the linked follow-up PR into `development` and merge it. Until `development` contains the hotfix, promotions fail the tree check of section 9 (`main` holds changes development lacks); after the merge wait for its dev deploy before the next promotion.
+
 ## 12. SAD failure handling to runbook procedure
 
 | SAD failure handling | Procedure |
@@ -382,12 +389,12 @@ Items that nothing in the repository can prove until a real run on dev:
 7. Firestore export permission on the corpus bucket and the import (10.1); the `gcloud iap web ... binding` flags (10.4).
 8. Free-tier embedding quota for a full book: how often ingest waits or needs a resume (section 5).
 9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision are in `epic/5` (issue #14) and unproven until an image containing them is deployed; the `/api/ask` and `/api/entries` behaviours are issues #15 and #16.
-10. `deploy-prod.yml` (issue #22, merged) has only static checks; its live behaviour (digest copy, `HEAD^2` resolution, prod smoke) is proven at the first production promotion, which belongs to the later release.
+10. `deploy-prod.yml` (issue #22 merged; hotfix path, tree check and verified tag from issue #43) has only static and stub-binary checks; its live behaviour (digest copy with `--prefer-index=false`, `HEAD^2` resolution, `verified-<sha>` lookup and `gcloud artifacts docker tags add`, the hotfix build from a worktree, prod smoke, `prod` environment protection) is proven at the first production promotion or hotfix, which belongs to the later release.
 11. Accepted risks: EEA paid-only clause (T13) and the IAP OAuth client secret in Terraform state (T12).
 
 ## 14. Verified against
 
-Commit `bfb6ce9` (tip of `epic/5`) unless stated. The docs-only change adds this file only.
+Commit `bfb6ce9` (tip of `epic/5`) unless stated; sections 9, 11 and 13 item 10 were updated against `epic/5` at 5461f50 plus the issue #43 PR.
 
 | Runbook item | Source |
 | --- | --- |
@@ -406,6 +413,7 @@ Commit `bfb6ce9` (tip of `epic/5`) unless stated. The docs-only change adds this
 | Hotfix | `docs/operating-guide.md`, Defects and emergencies |
 | `/healthz` fields and reasons, index loaded once at startup (section 6.1) | `epic/5` at 9ca8fbf (merge 7770feb): `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state` |
 | Production promotion detail | `.github/workflows/deploy-prod.yml` on `epic/5` at 9ca8fbf (variable names lines 46 to 56, `HEAD^2` step, configuration check); SAD CI and delivery |
+| Hotfix dispatch, `HEAD^{tree}` check, third parent, `verified-<sha>` tag and lookup (sections 9 and 11) | issue #43 PR: `.github/workflows/deploy-prod.yml` (`hotfix_commit` input, steps `dev`, `hotfixcheck`, `devdigest`, `hotfix`), `.github/workflows/deploy-dev.yml` (step `verified`), `scripts/deploy_prod.py` (`dev_commit`, `hotfix_commit`) |
 | Gemini quota reset 08:00 UTC and 300 s cap | `archivist/models.py` (`RETRY_AFTER_CAP_S`, reset at 08:00 UTC); on `epic/5` |
 | Vertex gap | `archivist/models.py` `from_env`; follow-up issue #40 |
 | Not verifiable offline | The `(live run #24)` items and section 13 |

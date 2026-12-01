@@ -22,6 +22,7 @@ from tests.test_deploy_dev_live import (
     PY_STUB,
     _cond,
     _expr,
+    assert_pin_precedes_no_traffic_deploy,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,7 +66,7 @@ def git(ws, *args):
     ).stdout.strip()
 
 
-def make_repo(ws, merge):
+def make_repo(ws, merge, main_extra=False, octopus=False):
     ws.mkdir(parents=True, exist_ok=True)
     git(ws, "init", "-q", "-b", "main")
     git(ws, "commit", "-q", "--allow-empty", "-m", "base")
@@ -73,13 +74,39 @@ def make_repo(ws, merge):
     git(ws, "commit", "-q", "--allow-empty", "-m", "dev work")
     dev = git(ws, "rev-parse", "HEAD")
     git(ws, "checkout", "-q", "main")
-    if merge:
+    if octopus:
+        git(ws, "checkout", "-q", "-b", "dev2", "main")
+        git(ws, "commit", "-q", "--allow-empty", "-m", "dev2 work")
+        git(ws, "checkout", "-q", "main")
+        git(ws, "merge", "-q", "--no-ff", "-m", "octopus", "dev", "dev2")
+    elif merge:
         git(ws, "commit", "-q", "--allow-empty", "-m", "main only")
+        if main_extra:  # a hotfix on main that development does not have
+            (ws / "hotfix.txt").write_text("fix\n")
+            git(ws, "add", "hotfix.txt")
+            git(ws, "commit", "-q", "-m", "hotfix on main")
         git(ws, "merge", "-q", "--no-ff", "-m", "promote", "dev")
     else:
         git(ws, "merge", "-q", "--squash", "dev")
         git(ws, "commit", "-q", "--allow-empty", "-m", "squashed")
     return dev
+
+
+def make_hotfix_repo(ws):
+    """main: base, hotfix, later; plus a side-branch commit that is not in main."""
+    ws.mkdir(parents=True, exist_ok=True)
+    git(ws, "init", "-q", "-b", "main")
+    git(ws, "commit", "-q", "--allow-empty", "-m", "base")
+    (ws / "hotfix.txt").write_text("fix\n")
+    git(ws, "add", "hotfix.txt")
+    git(ws, "commit", "-q", "-m", "hotfix")
+    hotfix = git(ws, "rev-parse", "HEAD")
+    git(ws, "commit", "-q", "--allow-empty", "-m", "later")
+    git(ws, "checkout", "-q", "-b", "side", hotfix)
+    git(ws, "commit", "-q", "--allow-empty", "-m", "side")
+    side = git(ws, "rev-parse", "HEAD")
+    git(ws, "checkout", "-q", "main")
+    return hotfix, side
 
 
 def run_workflow(tmp_path, **sc):
@@ -89,7 +116,20 @@ def run_workflow(tmp_path, **sc):
     )
     for d in (runner_temp, state, bindir):
         d.mkdir(parents=True)
-    dev_commit = make_repo(ws, sc.get("merge", True))
+    hotfix = sc.get(
+        "hotfix"
+    )  # None: promotion; "OK"/"SIDE" or a literal input: workflow_dispatch
+    if hotfix is None:
+        dev_commit = make_repo(
+            ws,
+            sc.get("merge", True),
+            sc.get("main_extra", False),
+            sc.get("octopus", False),
+        )
+    else:
+        dev_commit = None
+        good, side = make_hotfix_repo(ws)
+        hotfix = {"OK": good, "SIDE": side}.get(hotfix, hotfix)
     shutil.copytree(
         ROOT / "scripts", ws / "scripts", ignore=shutil.ignore_patterns("__pycache__")
     )
@@ -120,11 +160,11 @@ def run_workflow(tmp_path, **sc):
     vars_ = {**VARS, **sc.get("vars", {})}
     for k in sc.get("unset", []):
         vars_.pop(k, None)
-    ctx = {"steps": {}, "env": {}}
+    ctx = {"steps": {}, "env": {}, "inputs": {"hotfix_commit": hotfix or ""}}
     jobenv = {k: _expr(v, vars_, ctx) for k, v in job["env"].items()}
     ctx["env"] = jobenv
     ref = sc.get("ref", "refs/heads/main")
-    result = {"ran": [], "failed": False, "dev_commit": dev_commit}
+    result = {"ran": [], "failed": False, "dev_commit": dev_commit, "hotfix": hotfix}
     if not _cond(job.get("if"), ctx, False, ref):
         result["skipped_job"] = True
         return result
@@ -207,8 +247,10 @@ def test_promotion_copies_the_dev_digest_and_never_builds(tmp_path):
         f"docker buildx imagetools create --prefer-index=false --tag {tag} "
         f"europe-west1-docker.pkg.dev/dev-archivist/archivist/archivist@{DIGEST}"
     ) in c
-    assert "buildx build" not in c
+    assert "buildx build" not in c and "git worktree" not in c
     assert f"--image {REPO}@{DIGEST}" in c  # AC-2: deployed digest == dev digest
+    assert_pin_precedes_no_traffic_deploy(c)  # L3
+    assert "Hotfix commit (built once into prod) | `n/a`" in r["summary"]
     assert f"run jobs update archivist-ingest --image {REPO}@{DIGEST}" in c
     assert "-backend-config=env/prod.backend.hcl" in c
     assert "--project prod-archivist" in c and '"environment": "prod"' not in c
@@ -332,3 +374,162 @@ def test_unset_variables_skip_everything_with_warning(tmp_path, name):
 @pytest.mark.parametrize("ref", ["refs/heads/development", "refs/heads/feature"])
 def test_other_branch_skips_job(tmp_path, ref):
     assert run_workflow(tmp_path, ref=ref)["skipped_job"]
+
+
+DEV_REPO = "europe-west1-docker.pkg.dev/dev-archivist/archivist/archivist"
+
+
+def test_lookup_requires_the_verified_tag_not_just_sha(tmp_path):
+    r = run_workflow(tmp_path, serving=OURS)
+    d = r["dev_commit"]
+    assert (
+        f"images describe {DEV_REPO}:verified-{d} --project dev-archivist" in r["calls"]
+    )
+    assert (
+        f":sha-{d} --project dev-archivist" not in r["calls"]
+    )  # found, so no fallback
+    r = run_workflow(tmp_path / "u", serving=OURS, dev_unverified=True)
+    out = r["output"]["Look up the dev image digest"]
+    assert r["failed"] and not ran(r, "Terraform") and "terraform" not in r["calls"]
+    assert f"exists only as sha-{r['dev_commit']}" in out and "verified-" in out
+    assert "imagetools" not in r["calls"] and "run deploy" not in r["calls"]
+    r = run_workflow(tmp_path / "m", dev_missing=True)
+    assert "No dev image" in r["output"]["Look up the dev image digest"]
+
+
+def test_unsynced_main_fails_before_any_gcp_call_naming_both_trees(tmp_path):
+    r = run_workflow(tmp_path, main_extra=True)
+    assert r["failed"] and r["calls"] == ""
+    assert r["ran"] == [
+        ("actions/checkout", 0),
+        ("Resolve development commit (HEAD^2)", 1),
+    ]
+    out = r["output"]["Resolve development commit (HEAD^2)"]
+    ws = tmp_path / "ws"
+    main_tree, dev_tree = (
+        git(ws, "rev-parse", "HEAD^{tree}"),
+        git(ws, "rev-parse", "HEAD^2^{tree}"),
+    )
+    assert main_tree != dev_tree and main_tree in out and dev_tree in out
+    assert "hotfix" in out
+
+
+def test_octopus_merge_fails_before_any_gcp_call(tmp_path):
+    r = run_workflow(tmp_path, octopus=True)
+    assert r["failed"] and r["calls"] == ""
+    assert "third parent" in r["output"]["Resolve development commit (HEAD^2)"]
+
+
+# --- emergency hotfix (workflow_dispatch on main with hotfix_commit) ---
+
+
+def test_hotfix_builds_once_into_prod_and_uses_the_same_guarded_path(tmp_path):
+    r = run_workflow(tmp_path, hotfix="OK", serving=OURS)
+    h = r["hotfix"]
+    assert not r["failed"] and serving_revision(r) == NEW
+    assert not ran(r, "Resolve development") and not ran(r, "Look up")
+    assert not ran(r, "Copy the dev")
+    c = r["calls"]
+    assert "imagetools" not in c and "artifacts docker images describe" not in c
+    assert c.count("buildx build") == 1
+    build = next(x for x in c.splitlines() if x.startswith("docker buildx build"))
+    for needle in (
+        "--push",
+        "--provenance=false",
+        f"--build-arg BUILD_SHA={h}",
+        f"--tag {REPO}:sha-{h}",
+        f"--label org.opencontainers.image.revision={h}",
+    ):
+        assert needle in build
+    assert build.endswith(str(tmp_path / "rt/hotfix-src"))
+    # same plan, guard, saved-plan apply, then deploy by digest, shift, job image
+    for needle in (
+        "terraform plan",
+        "terraform apply",
+        "-backend-config=env/prod.backend.hcl",
+    ):
+        assert needle in c
+    assert f"--image {REPO}@{DIGEST}" in c
+    assert f"run jobs update archivist-ingest --image {REPO}@{DIGEST}" in c
+    assert_pin_precedes_no_traffic_deploy(c)
+    assert c.index("terraform apply") < c.index("buildx build") < c.index("run deploy")
+    for needle in (h, "a" * 64, NEW, "| Traffic shift | success |"):
+        assert needle in r["summary"]
+    assert r["steps"]["hotfixcheck"]["outputs"]["hotfix_commit"] == h
+    # main's own tree is untouched: the build used a separate worktree
+    assert git(tmp_path / "ws", "rev-parse", "HEAD") != h
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "abc123",
+        "A" * 40,
+        "a" * 39,
+        "HEAD",
+        "main",
+        "0" * 40 + "; echo x",
+        "SIDE",
+        "f" * 40,
+    ],
+)
+def test_invalid_or_foreign_hotfix_commit_fails_before_any_gcp_call(tmp_path, bad):
+    r = run_workflow(tmp_path, hotfix=bad)
+    assert r["failed"] and r["calls"] == ""
+    assert r["ran"] == [("actions/checkout", 0), ("Validate hotfix commit", 1)]
+    assert "hotfix_commit" in r["output"]["Validate hotfix commit"]
+    assert "echo x" not in r["output"]["Validate hotfix commit"]  # never echoed
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/development", "refs/heads/feature"])
+def test_hotfix_is_impossible_from_any_other_branch(tmp_path, ref):
+    r = run_workflow(tmp_path, hotfix="OK", ref=ref)
+    assert r["skipped_job"] and "ran" in r and not r["ran"]
+
+
+@pytest.mark.parametrize(
+    "sc",
+    [
+        {"routes": {**OK_ROUTES, "/api/entries": [500, "application/json", "{}"]}},
+        {"fail_idtoken": True},
+    ],
+)
+def test_hotfix_smoke_failure_keeps_traffic(tmp_path, sc):
+    r = run_workflow(tmp_path, hotfix="OK", serving=OURS, **sc)
+    assert r["failed"] and not ran(r, "Shift") and not ran(r, "Roll back")
+    assert serving_revision(r) == PREV and "jobs update" not in r["calls"]
+
+
+@pytest.mark.parametrize("fail", ["jobs", "shift_first"])
+def test_hotfix_shift_failure_rolls_back(tmp_path, fail):
+    r = run_workflow(tmp_path, hotfix="OK", fail=fail, serving=OURS)
+    assert r["failed"] and ran(r, "Roll back") and serving_revision(r) == PREV
+
+
+@pytest.mark.parametrize("sc", [{"fail": "build"}, {"digest": "missing"}])
+def test_hotfix_build_failure_deploys_nothing(tmp_path, sc):
+    r = run_workflow(tmp_path, hotfix="OK", serving=OURS, **sc)
+    assert (
+        r["failed"] and "run deploy" not in r["calls"] and serving_revision(r) == PREV
+    )
+
+
+def test_hotfix_destroy_guard_blocks_apply_and_build(tmp_path):
+    plan = {
+        "resource_changes": [
+            {
+                "address": "google_firestore_database.x",
+                "type": "google_firestore_database",
+                "change": {"actions": ["delete", "create"]},
+            }
+        ]
+    }
+    r = run_workflow(tmp_path, hotfix="OK", plan=plan)
+    assert r["failed"] and "terraform apply" not in r["calls"]
+    assert "buildx" not in r["calls"] and "run deploy" not in r["calls"]
+
+
+def test_hotfix_staged_apply_builds_nothing(tmp_path):
+    r = run_workflow(tmp_path, hotfix="OK", vars={"PROD_SECRETS_READY": "false"})
+    assert not r["failed"] and ran(r, "Terraform apply")
+    assert "docker" not in r["calls"] and "run deploy" not in r["calls"]
