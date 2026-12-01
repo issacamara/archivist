@@ -29,7 +29,8 @@ components:
       properties:
         error:
           type: string
-          enum: [validation, unauthorized, forbidden, not_found, daily_limit, busy, not_ready]
+          enum: [validation, unauthorized, forbidden, not_found, daily_limit, busy, not_ready, internal]
+          description: "`internal` is an unexpected server error (500); its message is generic and never carries exception details."
         message: {type: string}
     Citation:
       type: object

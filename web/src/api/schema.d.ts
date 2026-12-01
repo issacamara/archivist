@@ -257,8 +257,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Error: {
-            /** @enum {string} */
-            error: "validation" | "unauthorized" | "forbidden" | "not_found" | "daily_limit" | "busy" | "not_ready";
+            /**
+             * @description `internal` is an unexpected server error (500); its message is generic and never carries exception details.
+             * @enum {string}
+             */
+            error: "validation" | "unauthorized" | "forbidden" | "not_found" | "daily_limit" | "busy" | "not_ready" | "internal";
             message: string;
         };
         /** @description Built by the server from index metadata; never from model text (BR-002). */
