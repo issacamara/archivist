@@ -3,11 +3,13 @@
 Routes are added by later issues; they use the models and `enforce_ask_cap` from here.
 """
 
+import asyncio
 import json
 import os
 import threading
 import time
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +28,9 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from archivist.index import GcsStore, IndexState, Store, load_state
+from archivist.models import EMBEDDING_DIMS
 
 IDENTITY_HEADER = "X-Goog-Authenticated-User-Email"
 ERROR_CODES = (
@@ -194,11 +199,33 @@ def _guard(request: Request, settings: Settings) -> JSONResponse | None:
 
 
 def create_app(
-    settings: Settings | None = None, static_dir: Path | None = None
+    settings: Settings | None = None,
+    static_dir: Path | None = None,
+    store: Store | None = None,
+    embedding_model: str | None = None,
+    embedding_dims: int = EMBEDDING_DIMS,
+    build: str | None = None,
 ) -> FastAPI:
+    """`store` defaults to the CORPUS_BUCKET GCS bucket; the index loads once at
+    startup (lifespan, off the event loop) and is never reloaded: a new index takes
+    effect when a new revision starts (SAD: disposability, INDEX_REFRESH)."""
     settings = settings or Settings.from_env()
     static_dir = static_dir or Path(os.environ.get("STATIC_DIR", "web/dist"))
+    embedding_model = embedding_model or os.environ.get("EMBEDDING_MODEL_ID", "")
+    build = build or os.environ.get("BUILD_SHA", "unknown")
+
+    def make_store() -> Store:
+        return store or GcsStore(os.environ["CORPUS_BUCKET"])
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.index = await asyncio.to_thread(
+            load_state, make_store, embedding_model, embedding_dims
+        )
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Archivist API",
         version="1.0.0",
         docs_url=None,
@@ -207,6 +234,25 @@ def create_app(
     )
     app.state.settings = settings
     app.state.cap = DailyCap(settings.ask_daily_limit)
+    # app.state.index.retriever.top_k(query_vector, k) serves the ask service.
+    app.state.index = IndexState()
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz(request: Request):
+        st: IndexState = request.app.state.index
+        if st.retriever is None:
+            return JSONResponse(
+                {"status": "not_ready", "reason": st.reason}, status_code=503
+            )
+        m = st.retriever.manifest
+        return {
+            "status": "ok",
+            "index_version": st.retriever.version,
+            "build": build,
+            "edition": m.edition,
+            "chunk_count": m.chunk_count,
+            "embedding_model": m.embedding_model,
+        }
 
     @app.middleware("http")
     async def guard_and_log(request: Request, call_next):
