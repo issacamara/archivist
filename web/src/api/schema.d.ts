@@ -33,15 +33,25 @@ export interface paths {
                             index_version: string;
                             /** @description Commit SHA of the image */
                             build: string;
+                            edition?: string;
+                            chunk_count?: number;
+                            embedding_model?: string;
                         };
                     };
                 };
-                /** @description Index not loaded */
+                /** @description Index not loaded, failed to load or built with another embedding model or dimension; never contains corpus text. The index loads once at startup. */
                 503: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            /** @constant */
+                            status: "not_ready";
+                            /** @enum {string} */
+                            reason: "loading" | "no_index" | "invalid_index" | "embedding_mismatch" | "load_error";
+                        };
+                    };
                 };
             };
         };
