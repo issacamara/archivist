@@ -51,3 +51,19 @@ Owner steps, in order:
 Other settings: `owner_email` (required); for dev set `prod_deployer_email` (`deployer@<prod project>.iam.gserviceaccount.com`) so the prod deployer can read the dev repository. If a first apply fails midway, fix the cause and re-run it; Terraform resumes from state.
 
 Notes: the startup probe is TCP, with no HTTP liveness probe, because `/healthz` returns 503 until an index exists (SAD first-deploy exception); readiness of the index is checked by the deploy smoke test. The deployer gets `roles/iam.serviceAccountUser` only on the runtime and ingest accounts. The provider has no write-only argument for the IAP OAuth client secret, so that secret is stored in state (T12, private state bucket). `google-beta` is pinned alongside `google` (both `~> 7.30`) only for `google_project_service_identity`, which is beta-only. Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/app init -backend=false && terraform -chdir=infra/app validate`, `tflint --chdir infra/app`, `trivy config infra/app`.
+
+## Terraform plan on pull requests (`.github/workflows/terraform-plan.yml`)
+
+A pull request into `development` or `epic/**` that touches `infra/**` gets `plan-dev`; a PR into `main` gets `plan-prod`. The job signs in through Workload Identity Federation as the read-only `planner` service account (`id-token: write` on the plan job only), runs `terraform plan -lock=false -input=false` for `infra/app`, and a separate `plan-comment` job (the only one with `pull-requests: write`) posts or updates one sticky comment with add/change/destroy/replace counts, destroy and replace addresses highlighted, and a redacted plan truncated to 40000 characters. A failed plan fails the check. Fork PRs and untrusted triggers never get OIDC or variables: they print a notice only (`pull_request_target` is not used).
+
+After applying `infra/bootstrap` for an environment, the owner sets these repository variables (Settings, Secrets and variables, Actions, Variables), with `DEV` or `PROD` as prefix. None is a secret.
+
+| Variable | Value |
+| --- | --- |
+| `<ENV>_GCP_WIF_PROVIDER` | bootstrap output `workload_identity_provider` |
+| `<ENV>_GCP_PLANNER_SA` | bootstrap output `planner_service_account_email` |
+| `<ENV>_GCP_PROJECT_ID` | the project id, for example `dev-archivist` |
+| `<ENV>_OWNER_EMAIL` | the `owner_email` used for the apply |
+| `<ENV>_TF_EXTRA_VARS` (optional) | JSON object of other non-secret `infra/app` variables you set in the real tfvars (for example `{"prod_deployer_email":"deployer@prod-archivist.iam.gserviceaccount.com"}`), so the plan matches the applied state |
+
+If a required variable is missing the job ends with a `SKIPPED` warning annotation and the sticky comment says so; no plan is claimed. The planner has `roles/viewer` only, so speculative plans never read Secret Manager data: `secrets_ready` is forced to `false` and `iap_oauth_client_id` to empty (these keys in `TF_EXTRA_VARS` are overridden). Once `secrets_ready` is true in the applied state, the plan therefore shows `GEMINI_API_KEY` removed from the Cloud Run service, and `google_iap_settings.app` is listed as secrets-gated rather than counted as a destroy; the apply plan in the deploy workflow keeps both. The IAP OAuth client secret remains in state (T12, accepted). `infra/bootstrap` is applied by the owner and is not planned in CI.
