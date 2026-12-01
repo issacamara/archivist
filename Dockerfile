@@ -1,0 +1,34 @@
+# Multi-stage image for the Cloud Run service and the ingest job (SAD Stack, ADR-001).
+# Base images are pinned by digest (SAD T8); no Node toolchain reaches the runtime stage.
+
+# Stage 1: build the web UI (node 26, matches web/.nvmrc).
+FROM node:26-slim@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+# Stage 2: locked production dependencies only (no dev group).
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS deps
+COPY --from=ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f /uv /usr/local/bin/uv
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+# Stage 3: runtime.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /app
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    STATIC_DIR=/app/web/dist \
+    PORT=8080
+COPY --from=deps /app/.venv /app/.venv
+COPY archivist/ archivist/
+COPY --from=web /web/dist /app/web/dist
+USER 10001
+# The ingest job overrides this command with: python -m archivist.ingest
+# --no-access-log keeps query strings out of logs; the app prints its own metadata line.
+CMD ["sh", "-c", "exec uvicorn --factory archivist.api:create_app --host 0.0.0.0 --port ${PORT} --no-access-log"]
