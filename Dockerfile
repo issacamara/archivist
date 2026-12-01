@@ -29,6 +29,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     STATIC_DIR=/app/web/dist \
     PORT=8080
+# Commit SHA reported by /healthz (docker build --build-arg BUILD_SHA=...).
+ARG BUILD_SHA=unknown
+ENV BUILD_SHA=$BUILD_SHA
 COPY --from=deps /app/.venv /app/.venv
 COPY archivist/ archivist/
 COPY --from=web /web/dist /app/web/dist

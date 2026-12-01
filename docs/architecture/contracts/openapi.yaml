@@ -148,8 +148,23 @@ paths:
                   status: {type: string, const: ok}
                   index_version: {type: string}
                   build: {type: string, description: Commit SHA of the image}
+                  edition: {type: string}
+                  chunk_count: {type: integer}
+                  embedding_model: {type: string}
         '503':
-          description: Index not loaded
+          description: >-
+            Index not loaded, failed to load or built with another embedding model or
+            dimension; never contains corpus text. The index loads once at startup.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, reason]
+                properties:
+                  status: {type: string, const: not_ready}
+                  reason:
+                    type: string
+                    enum: [loading, no_index, invalid_index, embedding_mismatch, load_error]
   /api/ask:
     post:
       summary: Answer a question from the book; stores nothing

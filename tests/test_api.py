@@ -106,7 +106,8 @@ def test_empty_allowlist_fails_closed():
 
 
 def test_healthz_exempt(client):
-    assert client.get("/healthz").status_code == 200
+    # no IAP header and not 403; 503 because this app has no index (tests/index)
+    assert client.get("/healthz").status_code == 503
 
 
 def test_settings_from_env():
