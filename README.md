@@ -37,3 +37,17 @@ terraform output
 Outputs for `infra/app` and the workflows: `workload_identity_provider`, `deployer_service_account_email`, `planner_service_account_email`, `state_bucket`. The deployer is not granted `roles/iam.serviceAccountUser` project-wide; `infra/app` grants it on the service accounts it creates.
 
 Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/bootstrap init -backend=false && terraform -chdir=infra/bootstrap validate`, `tflint --chdir infra/bootstrap`, `trivy config infra/bootstrap`.
+
+## App infrastructure (infra/app)
+
+`infra/app` holds the workload resources for one environment (same code for dev and prod): project services, Artifact Registry, corpus bucket, Firestore, the `gemini-api-key` and `iap-oauth-client-secret` secret containers, runtime and ingest service accounts, the Cloud Run service with native IAP (`iap_enabled`, max 1 instance, concurrency 8), the IAP bindings, and the `archivist-ingest` job. CI applies it; agents never do (ADR-005). Select the environment with `-backend-config=env/<env>.backend.hcl` and `-var-file=env/<env>.tfvars` (copy the `.tfvars.example`; real tfvars stay out of Git).
+
+Owner steps, in order:
+1. Apply `infra/bootstrap` (it enables `cloudresourcemanager.googleapis.com`; if you plan before bootstrap finished, enable that API yourself first, Terraform needs it to read the project). Prod bootstrap must exist before the dev apply if you set `prod_deployer_email`.
+2. First apply with `secrets_ready = false` (the default) and the placeholder image: this creates the secret containers, but the service and job carry no secret references and no IAP settings yet.
+3. Add a version to `gemini-api-key`; create the OAuth consent screen and IAP OAuth client and add its secret as a version of `iap-oauth-client-secret`.
+4. Set `iap_oauth_client_id` and `secrets_ready = true` and apply again. Skipping step 3 and flipping the flag fails the plan because the secret version is missing.
+
+Other settings: `owner_email` (required); for dev set `prod_deployer_email` (`deployer@<prod project>.iam.gserviceaccount.com`) so the prod deployer can read the dev repository. If a first apply fails midway, fix the cause and re-run it; Terraform resumes from state.
+
+Notes: the startup probe is TCP, with no HTTP liveness probe, because `/healthz` returns 503 until an index exists (SAD first-deploy exception); readiness of the index is checked by the deploy smoke test. The deployer gets `roles/iam.serviceAccountUser` only on the runtime and ingest accounts. The provider has no write-only argument for the IAP OAuth client secret, so that secret is stored in state (T12, private state bucket). `google-beta` is pinned alongside `google` (both `~> 7.30`) only for `google_project_service_identity`, which is beta-only. Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/app init -backend=false && terraform -chdir=infra/app validate`, `tflint --chdir infra/app`, `trivy config infra/app`.
