@@ -93,10 +93,10 @@ jobs:
           set -euo pipefail
           extra="${EXTRA_VARS:-}"
           [ -n "$extra" ] || extra='{}'
-          secrets_ready=false
-          [ "$SECRETS_READY" = "true" ] && secrets_ready=true
+          sr=false
+          [ "$SECRETS_READY" = "true" ] && sr=true
           jq -n --argjson extra "$extra" --arg p "$GCP_PROJECT_ID" --arg e "$TF_ENV" --arg o "$OWNER_EMAIL" \
-            --arg c "${IAP_OAUTH_CLIENT_ID:-}" --argjson s "$secrets_ready" \
+            --arg c "${IAP_OAUTH_CLIENT_ID:-}" --argjson s "$sr" \
             '$extra + {project_id: $p, environment: $e, owner_email: $o, iap_oauth_client_id: $c, secrets_ready: $s}' \
             > "$RUNNER_TEMP/apply.tfvars.json"
           terraform init -backend-config="env/${TF_ENV}.backend.hcl" -input=false
