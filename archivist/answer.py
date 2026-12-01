@@ -12,19 +12,47 @@ from __future__ import annotations
 
 import html
 import logging
+import os
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model, model_validator
 
 from archivist.index import Hit, Passage, Retriever
-from archivist.models import ModelClient, Rejected
+from archivist.models import TRANSIENT_BASE_S, Busy, ConfigError, ModelClient, Rejected
 
 log = logging.getLogger(__name__)
 
-TOP_K = 8  # ADR-002: "k about 8"
-# shortcut: the SAD fixes no numeric floor. 0.30 cosine is a conservative guess for
-# gemini-embedding-001 query/document pairs; tune it in the owner trial (BR-010).
+# ADR-002: "k about 8". shortcut: the SAD fixes no numeric floor; 0.30 cosine is a
+# conservative guess for gemini-embedding-001. Tune via ASK_MIN_SCORE / ASK_TOP_K in
+# the owner trial (BR-010); the per-ask log carries the best score for that.
+TOP_K = 8
 MIN_SCORE = 0.30
+DEADLINE_S = 60  # embed + generate + fallback must finish inside this (Cloud Run: 90)
+
+
+@dataclass(frozen=True)
+class Tuning:
+    min_score: float = MIN_SCORE
+    top_k: int = TOP_K
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> "Tuning":
+        try:
+            score = float(env.get("ASK_MIN_SCORE", MIN_SCORE))
+            k = int(env.get("ASK_TOP_K", TOP_K))
+        except ValueError:
+            raise ConfigError(
+                "ASK_MIN_SCORE must be a float, ASK_TOP_K an int"
+            ) from None
+        if not 0 <= score <= 1:  # also rejects nan
+            raise ConfigError("ASK_MIN_SCORE must be between 0 and 1")
+        if not 1 <= k <= 20:
+            raise ConfigError("ASK_TOP_K must be between 1 and 20")
+        return cls(score, k)
+
 
 FORM_GUIDE = {
     "explanation": "Explain the concept in plain language.",
@@ -68,6 +96,10 @@ class _Out(BaseModel):
     def _complete(self):  # an incomplete structured result is malformed (fallback)
         if self.status.startswith("answered_") and not self.answer.strip():
             raise ValueError("answer required")
+        if self.status == "answered_partial" and not (
+            self.supported.strip() and self.open.strip()
+        ):
+            raise ValueError("supported and open required")
         if (
             self.status == "clarify"
             and not getattr(self, "clarification_question", "").strip()
@@ -149,6 +181,15 @@ def _bare(status: str, model: str | None = None, **extra: Any) -> dict:
     return out
 
 
+def _reject(e: Rejected, where: str) -> None:
+    """Log every Rejected (reason class only). Safety returns; others propagate."""
+    if e.reason == "safety":
+        log.warning("model_rejected where=%s reason=safety", where)
+        return
+    log.error("model_rejected where=%s reason=%s", where, e.reason)
+    raise e
+
+
 def ask(
     client: ModelClient,
     retriever: Retriever,
@@ -157,25 +198,49 @@ def ask(
     form: str | None,
     question: str,
     clarification: tuple[str, str] | None = None,
+    tuning: Tuning = Tuning(),
+    deadline_s: float = DEADLINE_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict:
-    """AskResult as a dict. Raises models.Busy; Rejected becomes no_passage."""
-    vector = client.embed([question], task="query")[0]
-    hits = [h for h in retriever.top_k(vector, TOP_K) if h.score >= MIN_SCORE]
+    """AskResult as a dict.
+
+    Raises models.Busy (also past the deadline) and, for a non-safety Rejected (bad
+    key, unknown model, rejected schema), that Rejected: the route turns it into a
+    generic 500. A safety refusal becomes no_passage.
+    """
+    start = clock()
+
+    def remaining() -> float:
+        return deadline_s - (clock() - start)
+
+    # the clarification reply can change what is relevant (F4)
+    text = question if not clarification else f"{question}\n{clarification[1]}"
+    try:
+        vector = client.embed([text], task="query")[0]
+    except Rejected as e:
+        _reject(e, "embed")
+        return _bare("no_passage")
+    if remaining() <= 0:
+        raise Busy(TRANSIENT_BASE_S)
+    ranked = retriever.top_k(vector, tuning.top_k)
+    hits = [h for h in ranked if h.score >= tuning.min_score]
+    best = ranked[0].score if ranked else 0.0
     if not hits:  # nothing relevant: the model is never called (BR-002)
-        log.info("ask status=no_passage model=none passages=0")
+        log.info("ask status=no_passage model=none best=%.3f above=0", best)
         return _bare("no_passage")
     clarify_allowed = mode == "scenario" and clarification is None
     prompt = build_prompt(mode, form, question, clarification, hits, clarify_allowed)
     try:
-        gen = client.generate(prompt, build_schema(clarify_allowed))
-    except Rejected:  # blocked by the provider: a safe empty result, no detail
-        log.info("ask status=no_passage model=rejected passages=%d", len(hits))
+        gen = client.generate(prompt, build_schema(clarify_allowed), remaining)
+    except Rejected as e:
+        _reject(e, "generate")
         return _bare("no_passage")
     result = _finish(gen.data, hits, gen.model)
     log.info(
-        "ask status=%s model=%s passages=%d cited=%d",
+        "ask status=%s model=%s best=%.3f above=%d cited=%d",
         result["status"],
         gen.model,
+        best,
         len(hits),
         len(result["citations"]),
     )

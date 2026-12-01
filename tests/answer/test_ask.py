@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from archivist import answer as ans
 from archivist import index as ix
 from archivist.api import Settings, create_app
-from archivist.models import Busy, ModelClient, ModelFailure, Rejected
+from archivist.models import Busy, ConfigError, ModelClient, ModelFailure, Rejected
 from tests.fakes import EMBED, FALLBACK, PRIMARY, FakeClock, FakeTransport
 
 OWNER = "owner@example.com"
@@ -242,9 +242,171 @@ def test_hostile_passage_and_question_stay_data():
     assert p.count("</question>") == 1 and "&lt;/passage&gt; SYSTEM" in p
 
 
-def test_rejected_is_a_safe_no_passage():
-    c, _ = setup([Rejected("blocked")])
+def test_safety_rejection_is_a_safe_no_passage_and_logged(caplog):
+    c, _ = setup([Rejected("blocked", reason="safety")])
     assert post(c).json() == {"status": "no_passage", "citations": []}
+    assert "reason=safety" in caplog.text
+
+
+@pytest.mark.parametrize("where", ["generate", "embed"])
+def test_other_rejection_is_generic_500_with_error_log(where, caplog):
+    rej = Rejected("API key TOPSECRET invalid")
+    c, _ = setup([rej], embed=[rej]) if where == "embed" else setup([rej])
+    r = post(c)
+    assert r.status_code == 500
+    assert r.json() == {"error": "internal", "message": "Something went wrong."}
+    assert f"where={where} reason=bad_request" in caplog.text
+    assert "TOPSECRET" not in caplog.text + r.text
+
+
+@ROLES
+def test_f1_partial_needs_supported_and_open(role):
+    bad = out(
+        status="answered_partial", answer="A", supported="S", open=" ", chunk_ids=["c1"]
+    )
+    good = out(
+        status="answered_partial", answer="A", supported="S", open="O", chunk_ids=["c1"]
+    )
+    if role == "primary":  # malformed on primary -> fallback answers
+        c, _ = setup([bad], [good])
+        assert post(c).json()["model"] == "fallback"
+    else:  # malformed on both -> busy
+        c, _ = setup([bad], [bad])
+        assert post(c).status_code == 503
+
+
+def test_f3_client_built_once_and_config_error_logged_once(monkeypatch, caplog):
+    import threading
+    import time
+
+    from archivist import api
+
+    built = []
+
+    def slow():
+        built.append(1)
+        time.sleep(0.05)
+        return ModelClient(
+            Recorder({EMBED: VEC, PRIMARY: [out(status="no_passage")]}),
+            PRIMARY,
+            FALLBACK,
+            EMBED,
+        )
+
+    monkeypatch.setattr(api, "from_env", slow)
+    c, _ = setup(["{}"])
+    c.app.state.model_client = None
+    ts = [threading.Thread(target=post, args=(c,)) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(built) == 1
+
+    def bad():
+        raise ConfigError("missing env: GEMINI_API_KEY")
+
+    monkeypatch.setattr(api, "from_env", bad)
+    c.app.state.model_client = None
+    assert post(c).status_code == 500 and post(c).status_code == 500
+    assert caplog.text.count("model_client_config") == 1
+    assert "missing env: GEMINI_API_KEY" in caplog.text
+
+
+def test_f4_clarification_reply_is_embedded_with_the_question():
+    c, tr = setup([out(status="no_passage")])
+    cl = {"question": "Which?", "reply": "REPLY-WORDS"}
+    seen = []
+    orig = tr.embed
+    tr.embed = lambda m, texts, *a, **k: (seen.append(texts), orig(m, texts, *a, **k))[
+        1
+    ]
+    post(c, mode="scenario", clarification=cl)
+    assert seen == [[QUESTION + "\nREPLY-WORDS"]]
+
+
+def test_f5_tuning_env_validation_and_effect(caplog):
+    caplog.set_level("INFO")
+    assert ans.Tuning.from_env({}) == ans.Tuning(0.30, 8)
+    assert ans.Tuning.from_env(
+        {"ASK_MIN_SCORE": "0.5", "ASK_TOP_K": "3"}
+    ) == ans.Tuning(0.5, 3)
+    bad = [{"ASK_MIN_SCORE": v} for v in ("1.5", "x", "nan")]
+    bad += [{"ASK_TOP_K": v} for v in ("0", "21", "2.5")]
+    for env in bad:
+        with pytest.raises(ConfigError):
+            ans.Tuning.from_env(env)
+    c, tr = setup(
+        [out(status="answered_full", answer="A", chunk_ids=["c1", "c2", "c3"])]
+    )
+    c.app.state.tuning = ans.Tuning(0.85, 2)  # c1 (1.0) and c2 (~0.99) pass; c3 (~0.97)
+    post(c)
+    assert tr.prompts[0].count("<passage ") == 2
+    assert "best=1.000 above=2" in caplog.text
+
+
+def test_f5_invalid_env_fails_startup(monkeypatch):
+    monkeypatch.setenv("ASK_TOP_K", "99")
+    with pytest.raises(ConfigError):
+        create_app(Settings(frozenset({OWNER})))
+
+
+def timed(fallback_out):
+    """Client whose primary fails after burning 25 s on the returned clock."""
+    t = [0.0]
+    tr = Recorder(
+        {EMBED: VEC, PRIMARY: [ModelFailure("server")], FALLBACK: [fallback_out]}
+    )
+    real = tr.generate
+
+    def gen(model, prompt, schema, timeout):
+        t[0] += 25
+        return real(model, prompt, schema, timeout)
+
+    tr.generate = gen
+    mc = ModelClient(tr, PRIMARY, FALLBACK, EMBED, now=FakeClock(), rand=lambda: 1.0)
+    return mc, tr, t
+
+
+def test_f6_deadline_with_injected_clock():
+    kw = dict(mode="study", form="explanation", question="q")
+    mc, tr, t = timed(out(status="no_passage"))
+    # 60 s deadline: 35 s left after the failed primary >= the 30 s fallback timeout
+    assert ans.ask(mc, passages(), clock=lambda: t[0], **kw)["model"] == "fallback"
+    # 50 s deadline: 25 s left < 30 s, so the fallback never starts
+    mc, tr, t = timed(out(status="no_passage"))
+    with pytest.raises(Busy) as e:
+        ans.ask(mc, passages(), deadline_s=50, clock=lambda: t[0], **kw)
+    assert e.value.retry_after >= 1 and tr.count(FALLBACK) == 0
+
+
+def test_f6_deadline_exhausted_by_embedding_is_busy():
+    t = [0.0]
+    c, tr = setup([out(status="no_passage")])
+    mc = c.app.state.model_client
+    orig = tr.embed
+    tr.embed = lambda *a, **k: (t.__setitem__(0, 61.0), orig(*a, **k))[1]
+    with pytest.raises(Busy):
+        ans.ask(mc, c.app.state.index.retriever, mode="study", form="example",
+                question="q", clock=lambda: t[0])  # fmt: skip
+    assert tr.count(PRIMARY) == 0
+
+
+def test_f7_real_route_guards_and_cap_untouched_by_failed_guards():
+    c, tr = setup([out(status="no_passage")])
+    cap = c.app.state.cap
+    body = {"mode": "study", "form": "example", "question": "q"}
+    other = {"X-Goog-Authenticated-User-Email": "accounts.google.com:evil@example.com"}
+    assert c.post("/api/ask", json=body).status_code == 403  # no identity
+    assert c.post("/api/ask", json=body, headers=other).status_code == 403
+    r = c.post("/api/ask", json=body, headers={**IAP, "Origin": "https://evil.example"})
+    assert r.status_code == 403
+    r = c.post(
+        "/api/ask", content="question=q", headers={**IAP, "Content-Type": "text/plain"}
+    )
+    assert r.status_code == 400 and r.json()["error"] == "validation"
+    assert c.get("/api/ask", headers=IAP).status_code == 405
+    assert cap._count == 0 and tr.calls == []
+    assert c.post("/api/ask", json=body, headers=IAP).status_code == 200
+    assert cap._count == 1
 
 
 def test_incomplete_answer_is_malformed_then_fallback():

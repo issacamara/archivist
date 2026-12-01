@@ -5,6 +5,7 @@ Routes are added by later issues; they use the models and `enforce_ask_cap` from
 
 import asyncio
 import json
+import logging
 import os
 import threading
 import time
@@ -31,8 +32,9 @@ from pydantic import (
 
 from archivist import answer
 from archivist.index import GcsStore, IndexState, Store, load_state
-from archivist.models import EMBEDDING_DIMS, Busy, ModelClient, from_env
+from archivist.models import EMBEDDING_DIMS, Busy, ConfigError, ModelClient, from_env
 
+log = logging.getLogger("archivist.api")
 IDENTITY_HEADER = "X-Goog-Authenticated-User-Email"
 ERROR_CODES = (
     "validation",
@@ -199,6 +201,20 @@ def _guard(request: Request, settings: Settings) -> JSONResponse | None:
     return None
 
 
+def _model_client(app: FastAPI) -> ModelClient:
+    """One client per process, built under a lock; ConfigError is logged once."""
+    with app.state.client_lock:
+        if app.state.model_client is None:
+            try:
+                app.state.model_client = from_env()
+            except ConfigError as e:  # names of variables only, never values
+                if not app.state.client_error_logged:
+                    app.state.client_error_logged = True
+                    log.error("model_client_config %s", e)
+                raise
+        return app.state.model_client
+
+
 def create_app(
     settings: Settings | None = None,
     static_dir: Path | None = None,
@@ -239,6 +255,15 @@ def create_app(
     # app.state.index.retriever.top_k(query_vector, k) serves the ask service.
     app.state.index = IndexState()
     app.state.model_client = model_client  # None: built from env on the first ask
+    app.state.client_lock = threading.Lock()
+    app.state.client_error_logged = False
+    # invalid ASK_MIN_SCORE / ASK_TOP_K raise ConfigError here, at startup
+    app.state.tuning = answer.Tuning.from_env()
+    log.info(
+        "ask_tuning min_score=%s top_k=%d",
+        app.state.tuning.min_score,
+        app.state.tuning.top_k,
+    )
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(request: Request):
@@ -267,13 +292,13 @@ def create_app(
         retriever = request.app.state.index.retriever
         if retriever is None:
             return _envelope(503, "not_ready", "The book index is not ready yet.")
-        if request.app.state.model_client is None:
-            request.app.state.model_client = from_env()
+        client = _model_client(request.app)
         c = body.clarification
         try:
             return answer.ask(
-                request.app.state.model_client,
+                client,
                 retriever,
+                tuning=request.app.state.tuning,
                 mode=body.mode,
                 form=body.form,
                 question=body.question,

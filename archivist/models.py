@@ -50,7 +50,15 @@ class ModelFailure(Exception):
 
 
 class Rejected(Exception):
-    """4xx validation error or safety refusal: never retried on another model."""
+    """4xx validation error or safety refusal: never retried on another model.
+
+    reason: "safety" (blocked content) or "bad_request" (bad key, unknown model,
+    rejected schema or input: an operator problem, not a content verdict).
+    """
+
+    def __init__(self, message: str = "", reason: str = "bad_request"):
+        super().__init__(message)
+        self.reason = reason
 
 
 class Busy(Exception):
@@ -98,12 +106,19 @@ class ModelClient:
     _failures: dict[str, int] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def generate(self, prompt: str, schema: type[BaseModel]) -> Generated:
+    def generate(
+        self,
+        prompt: str,
+        schema: type[BaseModel],
+        remaining: Callable[[], float] | None = None,
+    ) -> Generated:
+        """`remaining` (seconds left in the caller's deadline): a model whose timeout
+        exceeds it is not started, so the call cannot overrun the deadline."""
         for role, model, timeout in (
             ("primary", self.primary_model, PRIMARY_TIMEOUT_S),
             ("fallback", self.fallback_model, FALLBACK_TIMEOUT_S),
         ):
-            if self._skipped(role):
+            if self._skipped(role) or (remaining and remaining() < timeout):
                 continue
             try:
                 text = self.transport.generate(model, prompt, schema, timeout)
@@ -225,11 +240,11 @@ class GenaiTransport:
             raise _translate(e) from None
         fb = getattr(resp, "prompt_feedback", None)
         if fb is not None and getattr(fb, "block_reason", None):
-            raise Rejected("blocked")
+            raise Rejected("blocked", reason="safety")
         for cand in getattr(resp, "candidates", None) or []:
             reason = getattr(cand.finish_reason, "name", str(cand.finish_reason))
             if reason in _BLOCKED:
-                raise Rejected("blocked")
+                raise Rejected("blocked", reason="safety")
         return resp.text or ""
 
     def embed(
