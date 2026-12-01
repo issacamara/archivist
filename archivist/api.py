@@ -36,6 +36,7 @@ ERROR_CODES = (
     "daily_limit",
     "busy",
     "not_ready",
+    "internal",
 )
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 BODY_METHODS = {"POST", "PUT", "PATCH"}
@@ -250,6 +251,7 @@ def create_app(
                 lambda: FileResponse(
                     static_dir / "index.html", headers={"Cache-Control": "no-cache"}
                 ),
+                methods=["GET", "HEAD"],
                 include_in_schema=False,
             )
         if (static_dir / "assets").is_dir():

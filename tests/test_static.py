@@ -37,6 +37,14 @@ def test_client_routes_return_index_html_without_identity(dist, path):
     assert r.headers["cache-control"] == "no-cache"
 
 
+def test_head_allowed_on_client_routes(dist):
+    c = make_client(dist)
+    for path in ("/", "/saved"):
+        r = c.head(path)
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/html")
+
+
 def test_hashed_asset_served(dist):
     r = make_client(dist).get("/assets/app-1.js")
     assert r.status_code == 200 and r.text == "console.log(1)"
