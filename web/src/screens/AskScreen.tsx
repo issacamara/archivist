@@ -113,7 +113,7 @@ export function AskScreen() {
           </p>
         )}
         <div className="row">
-          <button type="button" className="primary" disabled={loading} onClick={submit}>
+          <button type="button" className="primary" aria-disabled={loading} onClick={submit}>
             <IconSearch />
             Ask
           </button>

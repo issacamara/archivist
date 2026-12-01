@@ -10,12 +10,14 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -34,9 +36,17 @@ ERROR_CODES = (
     "daily_limit",
     "busy",
     "not_ready",
+    "internal",
 )
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 BODY_METHODS = {"POST", "PUT", "PATCH"}
+# SAD T4: the Vite build has no inline script, so no 'unsafe-inline' is needed.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+CLIENT_ROUTES = ("/", "/saved")
 
 
 # SAD request limits (UX-004, UX-016): trim, then non-blank and within the max.
@@ -183,8 +193,11 @@ def _guard(request: Request, settings: Settings) -> JSONResponse | None:
     return None
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, static_dir: Path | None = None
+) -> FastAPI:
     settings = settings or Settings.from_env()
+    static_dir = static_dir or Path(os.environ.get("STATIC_DIR", "web/dist"))
     app = FastAPI(
         title="Archivist API",
         version="1.0.0",
@@ -199,8 +212,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def guard_and_log(request: Request, call_next):
         start, status = time.perf_counter(), 500
         try:
-            response = _guard(request, settings) or await call_next(request)
+            try:
+                response = _guard(request, settings) or await call_next(request)
+            except Exception:  # generic body; the cause is never printed
+                response = _envelope(500, "internal", "Something went wrong.")
             status = response.status_code
+            response.headers.update(SECURITY_HEADERS)
             return response
         finally:  # metadata only: no bodies, queries, questions, answers or keys
             print(  # one JSON line on stdout (Cloud Logging parses it)
@@ -225,5 +242,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {".".join(str(p) for p in e["loc"][1:]) or "body" for e in exc.errors()}
         )
         return _envelope(400, "validation", "Invalid request: " + ", ".join(fields))
+
+    if (static_dir / "index.html").is_file():
+        # Explicit client routes only: /api and unknown paths 404, never index.html.
+        for route in CLIENT_ROUTES:
+            app.add_api_route(
+                route,
+                lambda: FileResponse(
+                    static_dir / "index.html", headers={"Cache-Control": "no-cache"}
+                ),
+                methods=["GET", "HEAD"],
+                include_in_schema=False,
+            )
+        if (static_dir / "assets").is_dir():
+            app.mount("/assets", StaticFiles(directory=static_dir / "assets"))
 
     return app

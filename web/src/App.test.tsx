@@ -99,7 +99,10 @@ describe("AC-1 each AskResult.status renders its state", () => {
     expect(document.querySelector(".tag")).toHaveTextContent("Reference");
     expect(screen.getByText(CITE_LINE)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy citation" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save answer" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save answer" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(bodies()).toEqual([
       { mode: "study", form: "reference", question: "What is a council?" },
     ]);
@@ -179,12 +182,15 @@ describe("AC-3 loading, busy, error", () => {
     fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (release = r)));
     await ask();
     const panel = document.getElementById("panel")!;
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask" })).toHaveAttribute("aria-disabled", "true");
     expect(panel).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Searching the book...")).toBeInTheDocument();
     expect(screen.getByLabelText("Your question")).toHaveValue("What is a council?");
     await act(async () => release(json(200, FULL)));
-    expect(screen.getByRole("button", { name: "Ask" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Ask" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(panel).toHaveAttribute("aria-busy", "false");
   });
 
@@ -262,7 +268,8 @@ describe("AC-4 one clarification; Save", () => {
     reply(201, { id: "e1" });
     await user.click(screen.getByRole("button", { name: "Save answer" }));
     const saved = await screen.findByRole("button", { name: "Saved" });
-    expect(saved).toBeDisabled();
+    expect(saved).toHaveAttribute("aria-disabled", "true");
+    expect(saved).toHaveFocus();
     expect(screen.getByText("Saved to Saved answers.").closest("[role=status]")).not.toBeNull();
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe("/api/entries");
@@ -282,7 +289,10 @@ describe("AC-4 one clarification; Save", () => {
     reply(500, { error: "x" });
     await user.click(screen.getByRole("button", { name: "Save answer" }));
     expect(await screen.findByText("Could not save. Try again.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save answer" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save answer" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   test("Copy citation writes the citation line to the clipboard", async () => {
@@ -325,5 +335,25 @@ describe("AC-5 model text is text; no storage", () => {
     expect(setItem).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+});
+
+describe("#17 carry-over", () => {
+  test("clarify reply input is limited to 1000 characters", async () => {
+    render(<App />);
+    reply(200, { status: "clarify", clarification_question: "Which team?" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Scenario" }));
+    await user.type(screen.getByLabelText("Your scenario"), "A scenario");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByLabelText("Which team?")).toHaveAttribute("maxlength", "1000");
+  });
+
+  test("focus stays on Ask while loading", async () => {
+    render(<App />);
+    reply(200, FULL);
+    await ask();
+    expect(screen.getByRole("button", { name: "Ask" })).toHaveFocus();
+    await screen.findByText("The council sets policy.");
   });
 });
