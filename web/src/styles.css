@@ -323,7 +323,7 @@ button:hover:not([disabled]):not([aria-disabled="true"]),
   background: var(--surface2);
   border-color: var(--primary);
 }
-button:active:not([disabled]) {
+button:active:not([disabled]):not([aria-disabled="true"]) {
   transform: translateY(1px);
 }
 button.primary,
@@ -332,7 +332,7 @@ button.primary,
   border-color: var(--primary);
   color: var(--on-primary);
 }
-button.primary:hover:not([disabled]),
+button.primary:hover:not([disabled]):not([aria-disabled="true"]),
 .btn.primary:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
@@ -345,7 +345,7 @@ button.danger {
 :root[data-theme="dark"] button.danger {
   color: #1b0a0d;
 }
-button.danger:hover:not([disabled]) {
+button.danger:hover:not([disabled]):not([aria-disabled="true"]) {
   filter: brightness(1.08);
   background: var(--bad);
 }
@@ -504,7 +504,11 @@ select:focus-visible {
 
 .sr {
   position: absolute;
-  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 @keyframes in {
   from {
@@ -619,4 +623,15 @@ dialog::backdrop {
 }
 dialog[open] {
   animation: in 0.2s ease-out;
+}
+
+.entry h2,
+.entry .answer p,
+.entry-edit textarea,
+.cite > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.card {
+  min-width: 0;
 }

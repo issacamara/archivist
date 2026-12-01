@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { deleteEntry, listEntries, updateEntry, type Entry } from "../api/client";
+import { ApiError, deleteEntry, listEntries, updateEntry, type Entry } from "../api/client";
 import { IconBook, IconBookmark } from "../layout/icons";
 import { navigate } from "../layout/router";
 import { useToast } from "../layout/Toasts";
@@ -7,16 +7,24 @@ import { formatCitation } from "./AnswerPanel";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; entries: Entry[] };
 
-const newestFirst = (a: Entry, b: Entry) => b.created_at.localeCompare(a.created_at);
+// Real instants, not strings (offsets and fractions differ); invalid dates last. Array.sort is stable.
+const time = (e: Entry) => Date.parse(e.created_at) || -Infinity;
+export const newestFirst = (a: Entry, b: Entry) => {
+  const x = time(a);
+  const y = time(b);
+  return x === y ? 0 : y > x ? 1 : -1;
+};
 const plural = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
 
 function EntryCard({
   entry,
   onSaved,
+  onGone,
   onDelete,
 }: {
   entry: Entry;
   onSaved: (e: Entry) => void;
+  onGone: (id: string) => void;
   onDelete: (e: Entry, trigger: HTMLElement) => void;
 }) {
   const toast = useToast();
@@ -69,8 +77,11 @@ function EntryCard({
       onSaved(await updateEntry(entry.id, { question, answer }));
       setEditing(false);
       toast("Changes saved.");
-    } catch {
-      setErr("Could not save changes. Try again.");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        onGone(entry.id);
+        toast("This answer no longer exists.");
+      } else setErr("Could not save changes. Try again.");
     } finally {
       setBusy(false);
     }
@@ -217,7 +228,18 @@ export function SavedScreen() {
   }, [attempt]);
 
   const entries = load.kind === "ready" ? load.entries : [];
-  const patch = (fn: (e: Entry[]) => Entry[]) => setLoad({ kind: "ready", entries: fn(entries) });
+  // Functional updates only: an in-flight response must never overwrite newer list state.
+  const patch = (fn: (e: Entry[]) => Entry[]) =>
+    setLoad((l) => (l.kind === "ready" ? { kind: "ready", entries: fn(l.entries) } : l));
+  const focusH1 = useRef(false);
+
+  // Heading focus happens after the modal dialog has unmounted (a modal makes the page inert).
+  useEffect(() => {
+    if (focusH1.current && !del) {
+      focusH1.current = false;
+      h1.current?.focus();
+    }
+  });
 
   // Cancel, Escape or backdrop close: back to the Delete button that opened the dialog.
   function closeDialog() {
@@ -231,13 +253,18 @@ export function SavedScreen() {
     if (!del) return;
     setDelBusy(true);
     setDelFailed(false);
+    const id = del.entry.id;
     try {
-      await deleteEntry(del.entry.id);
-      const left = entries.filter((e) => e.id !== del.entry.id);
+      try {
+        await deleteEntry(id);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e; // already gone: same outcome
+      }
+      const left = entries.filter((e) => e.id !== id).length;
+      focusH1.current = true; // the trigger row is gone; focus once the dialog is unmounted
       setDel(null);
-      patch(() => left);
-      h1.current?.focus(); // the trigger row is gone
-      toast(`Entry deleted. ${plural(left.length)} remain in Saved answers.`);
+      patch((all) => all.filter((e) => e.id !== id));
+      toast(`Entry deleted. ${plural(left)} remain in Saved answers.`);
     } catch {
       setDelFailed(true);
     } finally {
@@ -298,7 +325,14 @@ export function SavedScreen() {
         key={e.id}
         entry={e}
         onSaved={(u) => patch((all) => all.map((x) => (x.id === u.id ? u : x)))}
-        onDelete={(entry, trigger) => setDel({ entry, trigger })}
+        onGone={(id) => {
+          focusH1.current = true;
+          patch((all) => all.filter((x) => x.id !== id));
+        }}
+        onDelete={(entry, trigger) => {
+          setDelFailed(false);
+          setDel({ entry, trigger });
+        }}
       />
     ));
   }

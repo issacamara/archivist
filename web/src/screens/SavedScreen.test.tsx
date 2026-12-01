@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 import { App } from "../App";
+import { newestFirst } from "./SavedScreen";
 import type { Entry } from "../api/client";
 
 const CITE = { chapter: "Chapter 3", section: "Activities", page: "78", chunk_ids: ["c1"] };
@@ -177,8 +178,8 @@ describe("AC-3 delete confirmation (UX-017)", () => {
 
   test("Escape (native cancel then close) closes and returns focus", async () => {
     const { trigger } = await openDialog();
-    const dlg = screen.getByRole("dialog");
-    dlg.dispatchEvent(new Event("close"));
+    const dlg = screen.getByRole("dialog") as HTMLDialogElement;
+    dlg.close(); // native Escape closes the dialog, then fires "close"
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(trigger).toHaveFocus();
   });
@@ -193,16 +194,68 @@ describe("AC-3 delete confirmation (UX-017)", () => {
     expect(init.method).toBe("DELETE");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Entry deleted. 1 entry remain in Saved answers.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
     expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
   });
 
-  test("deleting the last entry shows the empty state", async () => {
+  test("D2 a failed delete alert does not reappear when a dialog is reopened", async () => {
+    const { user } = await openDialog();
+    reply(500, { error: "x" });
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await screen.findByText("Could not delete. Try again.");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(within(card("New question")).getByRole("button", { name: /Delete/ }));
+    expect(screen.queryByText("Could not delete. Try again.")).toBeNull();
+  });
+
+  test("D3 DELETE 404 counts as already deleted", async () => {
+    const { user } = await openDialog();
+    reply(404, { error: "not_found" });
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("Old question")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/Entry deleted\. 1 entry remain/)).toBeInTheDocument();
+  });
+
+  test("D4 PATCH 404 removes the entry and says it no longer exists", async () => {
+    const user = await open([NEW, OLD]);
+    await user.click(within(card("Old question")).getByRole("button", { name: /Edit/ }));
+    reply(404, { error: "not_found" });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByText("Old question")).toBeNull());
+    expect(screen.getByText("This answer no longer exists.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
+  test("D4 edit in flight, another entry deleted: the PATCH result does not resurrect it", async () => {
+    const user = await open([NEW, OLD]);
+    await user.click(within(card("Old question")).getByRole("button", { name: /Edit/ }));
+    const q = screen.getByLabelText("Question");
+    await user.type(q, " v2");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    fetchMock.mockImplementationOnce(async () => {
+      await gate;
+      return new Response(JSON.stringify({ ...OLD, question: "Old question v2" }), { status: 200 });
+    });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(within(card("New question")).getByRole("button", { name: /Delete/ }));
+    reply(204);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("New question")).toBeNull());
+    release();
+    expect(await screen.findByRole("heading", { name: "Old question v2" })).toBeInTheDocument();
+    expect(screen.queryByText("New question")).toBeNull();
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+  });
+
+  test("deleting the last entry shows the empty state and focuses the heading", async () => {
     const user = await open([NEW]);
     await user.click(screen.getByRole("button", { name: /Delete/ }));
     reply(204);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("No saved answers yet")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
   test("failed delete keeps the item and the dialog with an alert", async () => {
@@ -226,5 +279,20 @@ describe("AC-4 markup renders as text", () => {
     expect(screen.getAllByText(evil, { exact: false }).length).toBeGreaterThan(1);
     expect(document.querySelector("main script, main img")).toBeNull();
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+});
+
+describe("D6 newest first compares instants", () => {
+  const at = (id: string, created_at: string) => entry(id, id, created_at);
+  test("mixed offsets and fractional seconds, ties stable, invalid last", () => {
+    const list = [
+      at("bad", "not a date"),
+      at("a", "2026-03-01T10:00:00Z"),
+      at("b", "2026-03-01T12:00:00+03:00"), // 09:00Z, older than a
+      at("c", "2026-03-01T10:00:00.500Z"), // newer than a
+      at("tie1", "2026-01-01T00:00:00Z"),
+      at("tie2", "2026-01-01T00:00:00Z"),
+    ];
+    expect(list.sort(newestFirst).map((e) => e.id)).toEqual(["c", "a", "b", "tie1", "tie2", "bad"]);
   });
 });
