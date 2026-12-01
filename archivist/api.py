@@ -1,1 +1,211 @@
-"""archivist.api (plain functions; implemented by later issues)."""
+"""archivist.api: app factory, IAP check, JSON/Origin guard, limits, cap, logs.
+
+Routes are added by later issues; they use the models and `enforce_ask_cap` from here.
+"""
+
+import json
+import os
+import threading
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+IDENTITY_HEADER = "X-Goog-Authenticated-User-Email"
+ERROR_CODES = (
+    "validation",
+    "unauthorized",
+    "forbidden",
+    "not_found",
+    "daily_limit",
+    "busy",
+    "not_ready",
+)
+MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
+BODY_METHODS = {"POST", "PUT", "PATCH"}
+
+
+# SAD request limits (UX-004, UX-016): trim, then non-blank and within the max.
+def _text(max_length: int):
+    return Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=max_length),
+    ]
+
+
+Question = _text(2000)
+Reply = _text(1000)
+Answer = _text(20000)
+
+
+class Clarification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: Annotated[str, Field(max_length=1000)]
+    reply: Reply
+
+
+class AskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["study", "scenario"]
+    form: Literal["explanation", "example", "reference"] | None = None
+    question: Question
+    clarification: Clarification | None = None
+
+
+class EntryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: Question
+    answer: Answer
+    citation_ids: Annotated[list[str], Field(min_length=1)]
+
+
+class EntryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: Question | None = None
+    answer: Answer | None = None
+
+    @model_validator(mode="after")
+    def _one_field(self):
+        if not self.model_fields_set:
+            raise ValueError("at least one of question or answer is required")
+        return self
+
+
+@dataclass(frozen=True)
+class Settings:
+    allowed_principals: frozenset[str]
+    ask_daily_limit: int = 200
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
+        raw = env.get("ALLOWED_PRINCIPALS", "")
+        principals = frozenset(p.strip().lower() for p in raw.split(",") if p.strip())
+        return cls(principals, int(env.get("ASK_DAILY_LIMIT", "200")))
+
+
+def _utc_day() -> str:
+    return datetime.now(UTC).date().isoformat()
+
+
+class DailyCap:
+    """In-memory per-instance counter; resets on a new UTC day or restart."""
+
+    def __init__(self, limit: int):
+        self.limit, self._day, self._count, self._lock = (
+            limit,
+            _utc_day(),
+            0,
+            threading.Lock(),
+        )
+
+    def take(self) -> bool:
+        with self._lock:
+            today = _utc_day()
+            if today != self._day:
+                self._day, self._count = today, 0
+            if self._count >= self.limit:
+                return False
+            self._count += 1
+            return True
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, error: str, message: str):
+        self.status, self.error, self.message = status, error, message
+
+
+def _envelope(status: int, error: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": error, "message": message}, status_code=status)
+
+
+def enforce_ask_cap(request: Request) -> None:
+    """Dependency for POST /api/ask; counts every call reaching the route."""
+    if not request.app.state.cap.take():
+        raise ApiError(
+            429,
+            "daily_limit",
+            "Daily question limit reached. Try again tomorrow (UTC).",
+        )
+
+
+def _principal(request: Request) -> str:
+    # IAP sends "accounts.google.com:<email>".
+    return request.headers.get(IDENTITY_HEADER, "").rsplit(":", 1)[-1].strip().lower()
+
+
+def _guard(request: Request, settings: Settings) -> JSONResponse | None:
+    if not request.url.path.startswith(
+        "/api"
+    ):  # /healthz and the static app are exempt
+        return None
+    principal = _principal(request)
+    if not principal or principal not in settings.allowed_principals:
+        return _envelope(
+            403, "forbidden", "This account is not allowed to use Archivist."
+        )
+    if request.method in MUTATING:
+        origin = request.headers.get("origin")
+        if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
+            return _envelope(403, "forbidden", "Cross-origin requests are not allowed.")
+        if (
+            request.method in BODY_METHODS
+            and request.headers.get("content-type", "").split(";")[0].strip().lower()
+            != "application/json"
+        ):
+            return _envelope(
+                400, "validation", "Content-Type must be application/json."
+            )
+    return None
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    app = FastAPI(
+        title="Archivist API",
+        version="1.0.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.state.settings = settings
+    app.state.cap = DailyCap(settings.ask_daily_limit)
+
+    @app.middleware("http")
+    async def guard_and_log(request: Request, call_next):
+        start, status = time.perf_counter(), 500
+        try:
+            response = _guard(request, settings) or await call_next(request)
+            status = response.status_code
+            return response
+        finally:  # metadata only: no bodies, queries, questions, answers or keys
+            print(  # one JSON line on stdout (Cloud Logging parses it)
+                json.dumps(
+                    {
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status": status,
+                        "latency_ms": round((time.perf_counter() - start) * 1000, 1),
+                    }
+                ),
+                flush=True,
+            )
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_: Request, exc: ApiError):
+        return _envelope(exc.status, exc.error, exc.message)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(_: Request, exc: RequestValidationError):
+        fields = sorted(
+            {".".join(str(p) for p in e["loc"][1:]) or "body" for e in exc.errors()}
+        )
+        return _envelope(400, "validation", "Invalid request: " + ", ".join(fields))
+
+    return app
