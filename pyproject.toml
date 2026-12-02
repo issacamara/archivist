@@ -38,5 +38,7 @@ select = ["E", "F", "I", "S"]
 "tests/*" = ["S101"]
 
 [tool.pytest.ini_options]
+# Browser tests run explicitly after bundling the UI and starting the emulator.
+addopts = "--ignore=tests/e2e"
 pythonpath = ["."]
 testpaths = ["tests"]
