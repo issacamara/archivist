@@ -22,6 +22,10 @@ def scan(page, state):
         expect(
             page.get_by_role(role, name=PROHIBITED, include_hidden=True)
         ).to_have_count(0)
+    # Measure the rendered state after finite entrance and focus transitions finish.
+    page.evaluate("""() => Promise.allSettled(document.getAnimations()
+        .filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
+        .map(a => a.finished))""")
     failures = page.evaluate("""async () => (await window.axe.run()).violations
         .filter(v => ['serious', 'critical'].includes(v.impact))
         .map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])])""")
