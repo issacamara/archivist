@@ -271,6 +271,10 @@ resource "google_cloud_run_v2_service" "app" {
         for_each = merge(local.common_env, {
           ALLOWED_PRINCIPALS = local.allowed_principals
           ASK_DAILY_LIMIT    = tostring(var.ask_daily_limit)
+          ASK_MIN_SCORE      = tostring(var.ask_min_score)
+          ASK_TOP_K          = tostring(var.ask_top_k)
+          # The entries store reads it; set explicitly instead of relying on the metadata server.
+          GOOGLE_CLOUD_PROJECT = var.project_id
         })
         content {
           name  = env.key

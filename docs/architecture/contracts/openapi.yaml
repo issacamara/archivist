@@ -30,7 +30,7 @@ components:
         error:
           type: string
           enum: [validation, unauthorized, forbidden, not_found, daily_limit, busy, not_ready, internal]
-          description: "`internal` is an unexpected server error (500); its message is generic and never carries exception details."
+          description: "`internal` is an unexpected server error (500); its message is generic and never carries exception details. Every error the app returns uses this envelope, including router-level responses: an unknown path or an entry id that cannot exist is 404 `not_found`; a wrong method is 405 `validation`; malformed JSON is 400 `validation`."
         message: {type: string}
     Citation:
       type: object
@@ -121,10 +121,10 @@ components:
       description: Validation failure
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Unauthorized:
-      description: Identity header missing or principal not allowed (normally stopped by IAP first)
+      description: "Sent by IAP, before a request reaches the app, when the user is not signed in. The app itself never returns 401: a missing or unlisted principal is 403 (error=forbidden)."
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Forbidden:
-      description: Authenticated principal is not in the app's allowed principals (error=forbidden; ADR-004)
+      description: Identity header missing, principal not in the app's allowed principals, or a cross-origin mutating request (error=forbidden; ADR-004). Applies to every /api path, including unknown ones.
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotFound:
       description: Entry not found

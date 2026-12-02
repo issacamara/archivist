@@ -29,6 +29,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from archivist import answer
 from archivist.index import GcsStore, IndexState, Store, load_state
@@ -215,6 +216,17 @@ def _model_client(app: FastAPI) -> ModelClient:
         return app.state.model_client
 
 
+def _configure_logging() -> None:
+    """INFO for archivist.* only (uvicorn --factory leaves the root logger at WARNING);
+    other libraries stay quiet. Idempotent. Lines carry metadata, never text."""
+    pkg = logging.getLogger("archivist")
+    pkg.setLevel(logging.INFO)
+    if not pkg.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        pkg.addHandler(h)
+
+
 def create_app(
     settings: Settings | None = None,
     static_dir: Path | None = None,
@@ -228,6 +240,7 @@ def create_app(
     """`store` defaults to the CORPUS_BUCKET GCS bucket; the index loads once at
     startup (lifespan, off the event loop) and is never reloaded: a new index takes
     effect when a new revision starts (SAD: disposability, INDEX_REFRESH)."""
+    _configure_logging()
     settings = settings or Settings.from_env()
     static_dir = static_dir or Path(os.environ.get("STATIC_DIR", "web/dist"))
     embedding_model = embedding_model or os.environ.get("EMBEDDING_MODEL_ID", "")
@@ -346,10 +359,31 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError):
+        # field names only: no input values, no JSON character offsets
         fields = sorted(
-            {".".join(str(p) for p in e["loc"][1:]) or "body" for e in exc.errors()}
+            {
+                ".".join(p for p in e["loc"][1:] if isinstance(p, str)) or "body"
+                for e in exc.errors()
+            }
         )
         return _envelope(400, "validation", "Invalid request: " + ", ".join(fields))
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(_: Request, exc: StarletteHTTPException):
+        # router-level 404/405 and any raised HTTPException: the Error envelope,
+        # fixed text (never exc.detail), 405 keeps its Allow header
+        if exc.status_code == 404:
+            r = _envelope(404, "not_found", "Not found.")
+        elif exc.status_code == 405:
+            r = _envelope(405, "validation", "Method not allowed.")
+        elif exc.status_code < 500:
+            r = _envelope(exc.status_code, "validation", "Invalid request.")
+        else:
+            r = _envelope(exc.status_code, "internal", "Something went wrong.")
+        for name, value in (exc.headers or {}).items():
+            if name.lower() == "allow":
+                r.headers["Allow"] = value
+        return r
 
     if (static_dir / "index.html").is_file():
         # Explicit client routes only: /api and unknown paths 404, never index.html.

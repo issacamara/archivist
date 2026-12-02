@@ -81,6 +81,28 @@ variable "ask_daily_limit" {
   }
 }
 
+variable "ask_min_score" {
+  description = "Minimum retrieval cosine score for a passage to count as relevant (ASK_MIN_SCORE; BR-010 owner-trial tuning). Change it here and apply; a hand-edited service env is reverted by the next apply."
+  type        = number
+  default     = 0.30
+
+  validation {
+    condition     = var.ask_min_score >= 0 && var.ask_min_score <= 1
+    error_message = "ask_min_score must be between 0 and 1."
+  }
+}
+
+variable "ask_top_k" {
+  description = "Number of passages retrieved per question (ASK_TOP_K; BR-010 owner-trial tuning)."
+  type        = number
+  default     = 8
+
+  validation {
+    condition     = var.ask_top_k >= 1 && var.ask_top_k <= 20 && floor(var.ask_top_k) == var.ask_top_k
+    error_message = "ask_top_k must be an integer from 1 to 20."
+  }
+}
+
 variable "prod_deployer_email" {
   description = "Prod deployer SA email (deployer@<prod project>.iam.gserviceaccount.com); granted reader on the dev repo. Used only when environment is dev."
   type        = string

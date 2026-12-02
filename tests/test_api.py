@@ -1,5 +1,7 @@
 import json
 import logging
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -337,6 +339,87 @@ def test_no_log_line_contains_request_text(client, capfd, caplog):
     for line in out.strip().splitlines():
         rec = json.loads(line)
         assert {"method", "path", "status", "latency_ms"} <= rec.keys()
+
+
+def test_app_logs_info_in_a_fresh_process_like_uvicorn_factory():
+    # Production condition: new interpreter, root logger at its WARNING default.
+    code = (
+        "from archivist.api import Settings, create_app;"
+        "from tests.fakes import FakeEntryStore;"
+        "create_app(Settings(frozenset(), 5), entry_store=FakeEntryStore())"
+    )
+    r = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, "-c", code],
+        capture_output=True, text=True, check=True,
+        env={"PATH": "", "ASK_TOP_K": "7", "ASK_MIN_SCORE": "0.4"},
+    )  # fmt: skip
+    assert "INFO archivist.api ask_tuning min_score=0.4 top_k=7" in r.stderr
+
+
+# contract: the Error envelope for every error the app returns (#47 D5)
+SENTINEL = "SENTINEL-PATH-5c1e"
+
+
+@pytest.mark.parametrize(
+    "method,path,status,error",
+    [
+        ("GET", f"/api/{SENTINEL}", 404, "not_found"),
+        ("GET", f"/{SENTINEL}", 404, "not_found"),
+        ("GET", "/assets/missing.js", 404, "not_found"),
+        ("PATCH", "/api/entries/a%2Fb", 404, "not_found"),
+        ("DELETE", "/api/entries/a%2Fb", 404, "not_found"),
+        ("DELETE", "/api/entries/bad-id", 404, "not_found"),
+        ("PUT", "/api/ask", 405, "validation"),
+        ("GET", "/api/ask", 405, "validation"),
+    ],
+)
+def test_router_level_errors_are_the_envelope(tmp_path, method, path, status, error):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<html></html>")
+    app = create_app(
+        Settings(allowed_principals=frozenset({OWNER}), ask_daily_limit=5),
+        static_dir=tmp_path,
+        entry_store=FakeEntryStore(),
+    )
+    r = TestClient(app).request(
+        method, path, headers={**IAP, "content-type": "application/json"}
+    )
+    assert r.status_code == status
+    body = r.json()
+    assert set(body) == {"error", "message"} and body["error"] == error
+    assert SENTINEL not in r.text and "detail" not in body
+    assert r.headers["content-security-policy"]
+    if status == 405:
+        assert "POST" in r.headers["allow"]
+
+
+@pytest.mark.parametrize(
+    "raw,fields",
+    [
+        ('{"mode": "study", "question": ', "body"),
+        ("not json", "body"),
+        ('{"mode": "x", "question": "q"}', "mode"),
+    ],
+)
+def test_malformed_json_and_validation_name_fields_only(client, raw, fields):
+    r = client.post(
+        "/api/ask", headers={**IAP, "content-type": "application/json"}, content=raw
+    )
+    assert r.status_code == 400
+    assert r.json() == {"error": "validation", "message": f"Invalid request: {fields}"}
+
+
+def test_unknown_path_without_principal_is_403_envelope(client):
+    r = client.get("/api/nope")
+    assert r.status_code == 403 and r.json()["error"] == "forbidden"
+
+
+def test_contract_documents_403_for_missing_principal_and_no_app_401():
+    spec = yaml.safe_load(CONTRACT.read_text())
+    unauth = spec["components"]["responses"]["Unauthorized"]["description"]
+    forbidden = spec["components"]["responses"]["Forbidden"]["description"]
+    assert "never returns 401" in unauth and "IAP" in unauth
+    assert "missing" in forbidden and "every /api path" in forbidden
 
 
 # contract

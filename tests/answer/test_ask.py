@@ -323,6 +323,13 @@ def test_f4_clarification_reply_is_embedded_with_the_question():
     assert seen == [[QUESTION + "\nREPLY-WORDS"]]
 
 
+def test_tuning_blank_env_means_unset():
+    # Terraform or a hand edit can leave the variables empty: defaults, not a crash
+    blank = {"ASK_MIN_SCORE": "", "ASK_TOP_K": ""}
+    assert ans.Tuning.from_env(blank) == ans.Tuning(0.30, 8)
+    assert ans.Tuning.from_env({"ASK_MIN_SCORE": "0"}).min_score == 0.0
+
+
 def test_f5_tuning_env_validation_and_effect(caplog):
     caplog.set_level("INFO")
     assert ans.Tuning.from_env({}) == ans.Tuning(0.30, 8)

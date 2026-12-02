@@ -42,8 +42,9 @@ class Tuning:
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Tuning":
         try:
-            score = float(env.get("ASK_MIN_SCORE", MIN_SCORE))
-            k = int(env.get("ASK_TOP_K", TOP_K))
+            # empty means unset (a blank env var must not stop the app starting)
+            score = float(env.get("ASK_MIN_SCORE") or MIN_SCORE)
+            k = int(env.get("ASK_TOP_K") or TOP_K)
         except ValueError:
             raise ConfigError(
                 "ASK_MIN_SCORE must be a float, ASK_TOP_K an int"

@@ -100,7 +100,7 @@ gh variable set DEV_IAP_OAUTH_CLIENT_ID --body "<id>.apps.googleusercontent.com"
 gh variable set DEV_SECRETS_READY       --body "true"
 ```
 
-Optional `DEV_TF_EXTRA_VARS` is a JSON object of other non-secret `infra/app` variables (same for `<ENV>_TF_EXTRA_VARS` in the plan workflow). **When dev uses `prod_deployer_email`, put it here** (`{"prod_deployer_email":"deployer@prod-archivist.iam.gserviceaccount.com"}`), otherwise the next CI apply removes the prod read binding. Behaviour when variables are missing (`deploy-dev.yml`, step "Check configuration"): `DEV_GCP_WIF_PROVIDER`, `DEV_GCP_DEPLOYER_SA`, `DEV_GCP_PROJECT_ID` or `DEV_OWNER_EMAIL` unset makes the run end with a "Deploy dev skipped" warning and nothing is applied; `DEV_SECRETS_READY` not `true` or `DEV_IAP_OAUTH_CLIENT_ID` unset makes it apply Terraform only ("apply only" warning).
+Optional `DEV_TF_EXTRA_VARS` is a JSON object of other non-secret `infra/app` variables such as `ask_daily_limit`, `ask_min_score` and `ask_top_k` (same for `<ENV>_TF_EXTRA_VARS` in the plan workflow); `region` is not read from it: both deploy workflows pass their own `REGION` value to Terraform so the two cannot diverge. **When dev uses `prod_deployer_email`, put it here** (`{"prod_deployer_email":"deployer@prod-archivist.iam.gserviceaccount.com"}`), otherwise the next CI apply removes the prod read binding. Behaviour when variables are missing (`deploy-dev.yml`, step "Check configuration"): `DEV_GCP_WIF_PROVIDER`, `DEV_GCP_DEPLOYER_SA`, `DEV_GCP_PROJECT_ID` or `DEV_OWNER_EMAIL` unset makes the run end with a "Deploy dev skipped" warning and nothing is applied; `DEV_SECRETS_READY` not `true` or `DEV_IAP_OAUTH_CLIENT_ID` unset makes it apply Terraform only ("apply only" warning).
 
 ## 4. First deploy (staged: `secrets_ready`)
 
@@ -127,7 +127,7 @@ Source: `README.md` (App infrastructure, Owner steps), `infra/app/variables.tf`,
    Flipping the flag before step 2 fails the plan because the secret version is missing. The IAP OAuth client secret ends up in Terraform state (T12, accepted; private versioned state bucket).
 4. **Set the repository variables** `DEV_IAP_OAUTH_CLIENT_ID` and `DEV_SECRETS_READY` (section 3) so CI applies the same values; keep local tfvars and variables identical to avoid drift.
 5. **First image deploy.** Merge into `development` (or run `gh workflow run deploy-dev.yml --ref development`). The run: plan with destroy guard, apply, drift check, build and push `sha-<commit>`, deploy the digest with `--no-traffic --tag cand-<sha7>`, smoke through IAP, shift traffic, set the same digest on `archivist-ingest`. Because the serving image is still outside our repository, this is the first deploy: `/healthz` 503 and `/api/ask` `not_ready` are accepted as warnings (SAD first-deploy exception). Read the job summary (digest, candidate and previous revision, smoke, shift, drift exit code).
-6. **First ingest** (section 5), after which `/healthz` returns the index version. The index loader and `/healthz` are in `epic/5` (issue #14) but only reach an environment once the epic is promoted.
+6. **First ingest** (section 5), after which `/healthz` returns the index version. The index loader and `/healthz` (issue #14) are part of the application image; they reach an environment with the first image deploy after the epic PR #46 is merged into `development`.
 
 If the run only prints warnings and applies nothing, see the variable behaviour at the end of section 3.
 
@@ -160,7 +160,7 @@ Source: `archivist/ingest.py` (`main`, `run`, `embed_with_resume`, `prune`), `in
    gcloud storage ls "gs://$BUCKET/index/"
    ```
    The manifest records edition, `pdf_sha256`, `embedding_model`, `embedding_dims`, `chunk_count`, `pages`, coverage and `created_utc`. The pointer `index/current` is written only after `chunks.jsonl` and `manifest.json` are complete.
-6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. `/healthz` and the index loader are issue #14, merged into `epic/5`; see section 6.1.
+6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. See section 6.1 for `/healthz`.
 7. **Retention.** The job keeps the newest 3 index folders (`index/<sha256>-<utc>/`) and the current one, and deletes older ones after a successful run. After an ingest the bucket therefore holds the new version plus the 2 newest older ones, so there are 2 versions to roll back to (8.3). Separately, the bucket lifecycle rules (`infra/app`) delete a noncurrent copy of an overwritten object (such as `source/<file>.pdf` or `index/current`) after 30 days, or when 3 newer versions of it exist, so the live object plus 2 noncurrent copies remain. Partial embedding progress lives in `work/<key>/` and is deleted after success.
 
 **Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run. The free Gemini daily quota resets at midnight Pacific time, which is 08:00 UTC in winter (PST, UTC-8) and 07:00 UTC in summer (PDT, UTC-7); `archivist/models.py` assumes 08:00, so its estimate is up to an hour late in summer, and any retry-after the app reports is capped at 300 s (`RETRY_AFTER_CAP_S`), so a longer wait than that means waiting for the reset.
@@ -189,7 +189,7 @@ gcloud iap web get-iam-policy --resource-type=cloud-run --service="$SERVICE" --r
 
 ### 6.1 `/healthz` (issue #14)
 
-Written against `archivist/api.py` and `archivist/index.py` as merged into `epic/5` (merge 7770feb, checked at 9ca8fbf). Until the epic is promoted to `development` the deployed image has no `/healthz`: the first-deploy smoke would get 404 instead of the accepted 503 and fail, so **an image containing #14 must be deployed first** (it is part of the epic PR). The probe is exempt from the access check but is still behind IAP.
+Written against `archivist/api.py` and `archivist/index.py` as merged into `epic/5` (merge 7770feb, checked at 9ca8fbf). A serving revision that predates this endpoint (for example the placeholder image) has no `/healthz`; the smoke test of the first image from `development` runs against the candidate revision, which does, so the accepted first-deploy 503 applies. The probe is exempt from the access check but is still behind IAP.
 
 - 200: `{"status":"ok","index_version","build","edition","chunk_count","embedding_model"}`.
 - 503: `{"status":"not_ready","reason":"<code>"}`, with these reasons and actions:
@@ -199,7 +199,10 @@ Written against `archivist/api.py` and `archivist/index.py` as merged into `epic
   - `embedding_mismatch`: the index manifest model or dimensions differ from `EMBEDDING_MODEL_ID` and the code constant; point to a matching version (8.3) or re-ingest with the configured model, then roll a revision.
   - `load_error`: storage or configuration error while loading; read the service log (`index_load_error <type>`), check the runtime service account's bucket read access, then roll a revision.
 
-The index is loaded once at startup, never reloaded. `POST /api/ask` (including `busy`) and `GET /api/entries`: see issues #15 and #16.
+The index is loaded once at startup, never reloaded. Behaviour of the other endpoints (all errors use the `{error, message}` envelope of `docs/architecture/contracts/openapi.yaml`; a missing or unlisted principal is 403 `forbidden`, never 401):
+
+- `POST /api/ask`: 200 with `status` one of `answered_full`, `answered_partial`, `out_of_scope`, `no_passage`, `clarify`; 400 `validation`; 429 `daily_limit` once `ask_daily_limit` calls were counted for the day (UTC) on the single instance (the counter is in memory and restarts at 0 with a new revision); 503 `not_ready` while no index is loaded (see the reasons above); 503 `busy` with a `Retry-After` header (seconds, at most 300) when both generation models, or the embedding model, are unavailable (10.6); 500 `internal` for an unexpected error, with a generic message.
+- `GET /api/entries`, `PATCH`, `DELETE` need only Firestore and keep working while asks are `not_ready` or `busy`: list returns up to 500 saved entries, `PATCH` changes the question or answer (the citations are fixed when saved), `DELETE` answers 204 and 404 for an id that does not exist. `POST /api/entries` also needs the index (503 `not_ready` without it) because it rebuilds the citations from the cited passage ids. A Firestore failure is 500 `internal` ("Saved entries are unavailable.") with only the exception class in the log.
 
 ## 7. Routine deploy
 
@@ -262,7 +265,7 @@ gcloud run services describe "$SERVICE" --region "$REGION" --project "$P" --form
 gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --to-revisions="<that-revision>=100"
 ```
 
-Traffic is pinned to a named revision by the deploy workflow, so the new revision receives none until the last command. **(live run #24)** Confirm that the label-created revision appears, takes traffic, and leaves `terraform plan -detailed-exitcode` at exit 0. If the plan reports a service-level `labels` change, remove the label with `--remove-labels=index-refresh` and use the SAD command instead. This deviates from the SAD wording on purpose; if #24 shows a problem, fall back to the SAD command and re-apply Terraform afterwards to remove the variable.
+Traffic is pinned to a named revision by the deploy workflow, so the new revision receives none until the last command. **(live run #24)** Confirm that the label-created revision appears, takes traffic, and leaves `terraform plan -detailed-exitcode` at exit 0. If the plan reports a service-level `labels` change, remove the label with `--remove-labels=index-refresh` and use the SAD command instead. The label roll is deliberate: the SAD names `INDEX_REFRESH`, but an env var outside Terraform would show as drift on every plan, whereas template labels are in `ignore_changes`. This deviates from the SAD wording on purpose; if #24 shows a problem, fall back to the SAD command and re-apply Terraform afterwards to remove the variable.
 
 ## 9. Production promotion
 
@@ -344,14 +347,14 @@ Alerts (50, 90, 100 percent actual, 100 percent forecast of 5 EUR a month per pr
 
 ### 10.6 Gemini quota and `busy`
 
-Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Quota resets at midnight Pacific (08:00 UTC in winter, 07:00 UTC in summer; the code assumes 08:00) and the reported retry-after is capped at 300 s (section 5). `/api/ask` and `GET /api/entries` behaviour beyond that: see issues #15 and #16. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
+Both generation models and the embedding model are on the free tier. When the primary model is out of quota, rate limited, failing or timing out, the app falls back automatically to the fallback model (ADR-007). When both are unavailable, `POST /api/ask` answers 503 `busy` with `Retry-After` and the UI asks the owner to try later; no operator action. Quota resets at midnight Pacific (08:00 UTC in winter, 07:00 UTC in summer; the code assumes 08:00) and the reported retry-after is capped at 300 s (section 5). The exact `/api/ask` and entries responses are listed in 6.1. Ingest handles `busy` by waiting and resuming (section 5). Smoke treats `busy` as a warning. Persistent `busy`, or Google enforcing the EEA paid-only clause (T13), is solved by the paid switch:
 
 1. **Paid Gemini API (no code, no re-ingest):** create a key in a billed project, add it as a new version of `gemini-api-key`, disable the old version, roll a revision (8.4). The 5 EUR budget then covers spend, and the data-use terms change; the owner decides.
 2. **Vertex AI** (`model_backend = "vertex"`): not implemented yet; the gap is tracked in #40 (see the Vertex follow-up issue). `archivist/models.py` `from_env` accepts only `gemini_api`, and `infra/app` grants no `roles/aiplatform.user`. It needs a code and Terraform change, Vertex model IDs and a re-ingest (ADR-007); raise it as a new issue.
 
 ### 10.7 Tuning retrieval (`ASK_MIN_SCORE`, `ASK_TOP_K`)
 
-`POST /api/ask` keeps retrieved passages scoring at least `ASK_MIN_SCORE` (cosine, 0 to 1, default 0.30) and reads at most `ASK_TOP_K` (1 to 20, default 8). With nothing above the floor the answer is `no_passage` and no model is called. Invalid values stop the app at startup (the revision fails its probe; the log names the variable). The startup log line `ask_tuning` shows the values in force, and each ask logs `best` (top score) and `above` (passages over the floor), never text. During the trial: many `no_passage` with a `best` just under the floor means lower it; answers citing unrelated passages mean raise it. The values are not Terraform variables yet (follow-up on #24); to change them set the environment variables on the service and roll a revision (8.4).
+`POST /api/ask` keeps retrieved passages scoring at least `ASK_MIN_SCORE` (cosine, 0 to 1, default 0.30) and reads at most `ASK_TOP_K` (1 to 20, default 8). With nothing above the floor the answer is `no_passage` and no model is called. Invalid values stop the app at startup (the revision fails its probe; the log names the variable). The startup log line `ask_tuning` shows the values in force, and each ask logs `best` (top score) and `above` (passages over the floor), never text. During the trial: many `no_passage` with a `best` just under the floor means lower it; answers citing unrelated passages mean raise it. The values are Terraform inputs: set `ask_min_score` and `ask_top_k` (validated, defaults 0.30 and 8) in `env/$ENV.tfvars` and in `DEV_TF_EXTRA_VARS`/`PROD_TF_EXTRA_VARS` (keep both identical), then apply (CI does on the next push). Do not edit the service environment by hand: the next apply reverts it. An empty value is treated as unset. The `archivist.*` loggers write INFO lines to stderr (Cloud Logging), so `ask_tuning` appears at startup and `ask best=... above=...` on each ask.
 
 ## 11. Emergency hotfix
 
@@ -392,13 +395,13 @@ Items that nothing in the repository can prove until a real run on dev:
 6. The `gcloud run jobs execute --args="--edition=..."` quoting with spaces, and the log line format of section 5.
 7. Firestore export permission on the corpus bucket and the import (10.1); the `gcloud iap web ... binding` flags (10.4).
 8. Free-tier embedding quota for a full book: how often ingest waits or needs a resume (section 5).
-9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision are in `epic/5` (issue #14) and unproven until an image containing them is deployed; the `/api/ask` and `/api/entries` behaviours are issues #15 and #16.
+9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision (issue #14) are unproven until an image containing them is deployed; the `/api/ask` and `/api/entries` behaviours are described in 6.1.
 10. `deploy-prod.yml` (issue #22 merged; hotfix path, tree check and verified tag from issue #43) has only static and stub-binary checks; its live behaviour (digest copy with `--prefer-index=false`, `HEAD^2` resolution, `verified-<sha>` lookup and `gcloud artifacts docker tags add`, the hotfix build from a worktree, prod smoke, `prod` environment protection) is proven at the first production promotion or hotfix, which belongs to the later release.
 11. Accepted risks: EEA paid-only clause (T13) and the IAP OAuth client secret in Terraform state (T12).
 
 ## 14. Verified against
 
-Commit `bfb6ce9` (tip of `epic/5`) unless stated; sections 9, 11 and 13 item 10 were updated against `epic/5` at 5461f50 plus the issue #43 PR.
+Commit `bfb6ce9` (tip of `epic/5`) unless stated; sections 9, 11 and 13 item 10 were updated against `epic/5` at 5461f50 plus the issue #43 PR; sections 4, 6.1, 8.4, 10.6, 10.7 and 13 item 9 against the issue #47 change (`archivist/api.py`, `archivist/answer.py`, `archivist/entries.py`, `infra/app/variables.tf`).
 
 | Runbook item | Source |
 | --- | --- |
