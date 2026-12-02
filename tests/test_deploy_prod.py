@@ -36,6 +36,13 @@ def test_dev_commit_needs_a_merge_commit():
             p.dev_commit(revs(**{"HEAD^2": bad}))
 
 
+def test_sha_and_digest_patterns_reject_a_trailing_newline():
+    from scripts import deploy_dev as d
+
+    assert d.SHA_RE.match(SHA) and not d.SHA_RE.match(SHA + "\n")
+    assert d.DIGEST_RE.match(DIGEST) and not d.DIGEST_RE.match(DIGEST + "\n")
+
+
 def test_dev_commit_rejects_a_third_parent():
     with pytest.raises(ValueError, match="third parent"):
         p.dev_commit(revs(**{"HEAD^3": "c" * 40}))
@@ -57,7 +64,16 @@ def test_dev_commit_requires_equal_trees(kw):
 
 def test_hotfix_commit_validation():
     assert p.hotfix_commit(SHA, lambda s: True) == SHA
-    for bad in ("", "abc", SHA.upper(), SHA[:-1], SHA + "0", "HEAD", SHA + "\n::x"):
+    for bad in (
+        "",
+        "abc",
+        SHA.upper(),
+        SHA[:-1],
+        SHA + "0",
+        "HEAD",
+        SHA + "\n::x",
+        SHA + "\n",
+    ):
         with pytest.raises(ValueError, match="40-character"):
             p.hotfix_commit(bad, lambda s: True)
     with pytest.raises(ValueError, match="ancestor"):
@@ -270,6 +286,13 @@ def test_dev_workflow_adds_the_verified_tag_after_the_shift_only():
     v = steps[ids.index("verified")]
     assert "tags add" in v["run"] and "verified-${GITHUB_SHA}" in v["run"]
     assert "${{" not in v["run"] and v["if"] == "steps.cfg.outputs.deploy == 'true'"
+    # failures must not be swallowed; the job image changes only after the tag
+    for s in steps[ids.index("shift") : ids.index("job") + 1]:
+        assert "continue-on-error" not in s, s["name"]
+        assert "always()" not in s.get("if", "") and "failure()" not in s.get("if", "")
+    assert ids.index("shift") < ids.index("verified") < ids.index("job")
+    assert "jobs update" in steps[ids.index("job")]["run"]
+    assert "jobs update" not in steps[ids.index("shift")]["run"]
     assert load(DEV_WORKFLOW)["jobs"]["deploy"]["permissions"] == {
         "contents": "read",
         "id-token": "write",

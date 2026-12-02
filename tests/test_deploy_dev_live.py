@@ -289,14 +289,15 @@ def test_verified_tag_is_added_only_after_the_shift_succeeded(tmp_path):
     shift = f"--to-revisions={NEW}=100"
     assert tag in lines
     assert lines.index(tag) > max(i for i, x in enumerate(lines) if shift in x)
-    assert lines.index(tag) > max(
+    assert lines.index(tag) < min(
         i for i, x in enumerate(lines) if "run jobs update" in x
     )
-    # a failing tag step must not leave traffic on an unverified revision
+    # a failing tag step rolls traffic back BEFORE the ingest job image changes
     r = run_workflow(
         tmp_path / "f", fail="verified", serving=REPO + "@sha256:" + "d" * 64
     )
     assert r["failed"] and ran(r, "Roll back") and serving_revision(r) == PREV
+    assert "jobs update" not in r["calls"] and not ran(r, "Update the ingest")
 
 
 def test_first_deploy_503_accepted_only_for_placeholder_serving_revision(tmp_path):
@@ -333,7 +334,7 @@ def test_smoke_failure_skips_shift_and_keeps_previous_revision(tmp_path, sc):
 def test_shift_failure_rolls_back_to_previous_revision(tmp_path):
     r = run_workflow(tmp_path, fail="jobs", serving=REPO + "@sha256:" + "d" * 64)
     assert r["failed"] and ran(r, "Roll back")
-    assert serving_revision(r) == PREV and "tags add" not in r["calls"]
+    assert serving_revision(r) == PREV and "tags add" in r["calls"]  # stays verified
     r = run_workflow(
         tmp_path / "b", fail="shift_first", serving=REPO + "@sha256:" + "d" * 64
     )

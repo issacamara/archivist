@@ -201,14 +201,14 @@ jobs:
         if: steps.cfg.outputs.deploy == 'true'
         env:
           REVISION: ${{ steps.candidate.outputs.revision }}
-          IMAGE: ${{ steps.digest.outputs.repo }}@${{ steps.digest.outputs.digest }}
         run: |
           set -euo pipefail
           gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$GCP_PROJECT_ID" --to-revisions="${REVISION}=100"
-          gcloud run jobs update "$JOB" --image "$IMAGE" --region "$REGION" --project "$GCP_PROJECT_ID" --quiet
 
       # Only an image that passed the smoke test and is serving traffic is promotable: the production lookup
-      # requires this tag, never the build-time sha-<commit> tag. A failure here rolls traffic back (below).
+      # requires this tag, never the build-time sha-<commit> tag. It sits between the shift and the ingest job
+      # update, so a tag failure rolls traffic back before the job image changes (no split state). The tag means
+      # "passed smoke and shift"; it is not removed if the job update fails afterwards.
       - name: Mark the image verified
         id: verified
         if: steps.cfg.outputs.deploy == 'true'
@@ -216,6 +216,13 @@ jobs:
           IMAGE: ${{ steps.digest.outputs.repo }}@${{ steps.digest.outputs.digest }}
           REPO: ${{ steps.digest.outputs.repo }}
         run: gcloud artifacts docker tags add "$IMAGE" "${REPO}:verified-${GITHUB_SHA}"
+
+      - name: Update the ingest job image
+        id: job
+        if: steps.cfg.outputs.deploy == 'true'
+        env:
+          IMAGE: ${{ steps.digest.outputs.repo }}@${{ steps.digest.outputs.digest }}
+        run: gcloud run jobs update "$JOB" --image "$IMAGE" --region "$REGION" --project "$GCP_PROJECT_ID" --quiet
 
       # Smoke failure never reaches here (no traffic moved). This covers a failure while or after shifting.
       - name: Roll back traffic to the previous revision

@@ -357,7 +357,7 @@ Both generation models and the embedding model are on the free tier. When the pr
 
 Follow `docs/operating-guide.md`, section "Defects and emergencies": branch from `main` in a dedicated worktree, smallest fix plus regression test, PR into `main`, required checks and QA, exact-head human production decision, deploy and verify with the documented rollback (section 8), then a linked follow-up PR into `development` with its own merge decision and checks.
 
-Deploying the merged hotfix (the promotion path cannot: the hotfix head has no dev image):
+Deploying the merged hotfix (the promotion path cannot: the hotfix head has no dev image). The push-triggered `deploy-prod` run that follows the hotfix merge into `main` fails by design (squash or rebase has no `HEAD^2`; a merge commit has no `verified-<sha>` dev image, so the lookup fails): that red run is expected and applies nothing; use the dispatch below.
 
 1. Merge the hotfix PR into `main` after the exact-head human production decision. Note the hotfix commit SHA (full 40 characters; the merge commit or the last commit of a rebase merge, any commit that is an ancestor of `main`'s HEAD and contains the fix).
 2. Run the workflow: `gh workflow run deploy-prod.yml --ref main -f hotfix_commit=<40-hex sha>` (Actions, Deploy prod, Run workflow, branch `main`). Any other branch skips the job; a SHA that is not 40 lowercase hex characters or not an ancestor of `main` fails before any GCP step.
@@ -417,7 +417,7 @@ Commit `bfb6ce9` (tip of `epic/5`) unless stated; sections 9, 11 and 13 item 10 
 | Hotfix | `docs/operating-guide.md`, Defects and emergencies |
 | `/healthz` fields and reasons, index loaded once at startup (section 6.1) | `epic/5` at 9ca8fbf (merge 7770feb): `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state` |
 | Production promotion detail | `.github/workflows/deploy-prod.yml` on `epic/5` at 9ca8fbf (variable names lines 46 to 56, `HEAD^2` step, configuration check); SAD CI and delivery |
-| Hotfix dispatch, `HEAD^{tree}` check, third parent, `verified-<sha>` tag and lookup (sections 9 and 11) | issue #43 PR: `.github/workflows/deploy-prod.yml` (`hotfix_commit` input, steps `dev`, `hotfixcheck`, `devdigest`, `hotfix`), `.github/workflows/deploy-dev.yml` (step `verified`), `scripts/deploy_prod.py` (`dev_commit`, `hotfix_commit`) |
+| Hotfix dispatch, `HEAD^{tree}` check, third parent, `verified-<sha>` tag and lookup (sections 9 and 11) | issue #43 PR: `.github/workflows/deploy-prod.yml` (`hotfix_commit` input, steps `dev`, `hotfixcheck`, `devdigest`, `hotfix`), `.github/workflows/deploy-dev.yml` (steps `verified`, `job`), `scripts/deploy_prod.py` (`dev_commit`, `hotfix_commit`) |
 | Gemini quota reset 08:00 UTC and 300 s cap | `archivist/models.py` (`RETRY_AFTER_CAP_S`, reset at 08:00 UTC); on `epic/5` |
 | Vertex gap | `archivist/models.py` `from_env`; follow-up issue #40 |
 | Not verifiable offline | The `(live run #24)` items and section 13 |

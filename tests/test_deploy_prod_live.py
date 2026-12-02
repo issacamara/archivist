@@ -441,7 +441,11 @@ def test_hotfix_builds_once_into_prod_and_uses_the_same_guarded_path(tmp_path):
         f"--label org.opencontainers.image.revision={h}",
     ):
         assert needle in build
-    assert build.endswith(str(tmp_path / "rt/hotfix-src"))
+    ctx = str(tmp_path / "rt/hotfix-src")
+    assert build.endswith(ctx) and ctx != str(tmp_path / "ws")
+    # the build context really holds the hotfix commit, not main's HEAD
+    main_head = git(tmp_path / "ws", "rev-parse", "HEAD")
+    assert f"build-context={ctx} head={h}" in c and h != main_head
     # same plan, guard, saved-plan apply, then deploy by digest, shift, job image
     for needle in (
         "terraform plan",
