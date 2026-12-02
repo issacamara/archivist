@@ -72,12 +72,13 @@ pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="jq not insta
 
 
 def _expr(text, vars_, ctx):
-    def rep(m):
-        e = m.group(1).strip()
+    def one(e):
         if mm := re.fullmatch(r"vars\.(\w+)", e):
             return vars_.get(mm.group(1), "")
         if mm := re.fullmatch(r"env\.(\w+)", e):
             return ctx["env"].get(mm.group(1), "")
+        if mm := re.fullmatch(r"inputs\.(\w+)", e):
+            return ctx.get("inputs", {}).get(mm.group(1), "")
         if mm := re.fullmatch(r"steps\.(\w+)\.(outputs|outcome)(?:\.(\w+))?", e):
             sid, kind, name = mm.groups()
             st = ctx["steps"].get(sid)
@@ -85,6 +86,10 @@ def _expr(text, vars_, ctx):
                 return st["outcome"] if st else ""
             return (st or {}).get("outputs", {}).get(name, "")
         raise AssertionError("unsupported expression " + e)
+
+    def rep(m):  # "a || b" yields the first non-empty operand, like Actions
+        parts = [one(x.strip()) for x in m.group(1).split("||")]
+        return next((x for x in parts if x), "")
 
     return re.sub(r"\$\{\{(.*?)\}\}", rep, str(text))
 
@@ -106,6 +111,7 @@ def _cond(expr, ctx, failed, ref):
         lambda m: repr(ctx["steps"].get(m.group(1), {}).get("outcome", "skipped")),
         py,
     )
+    py = re.sub(r"env\.(\w+)", lambda m: repr(ctx["env"].get(m.group(1), "")), py)
     py = py.replace("github.ref", repr(ref))
     py = py.replace("failure()", str(failed)).replace("always()", "True")
     py = py.replace("&&", " and ").replace("||", " or ")
@@ -239,6 +245,19 @@ def ran(r, name):
     return any(n.startswith(name) for n, _ in r["ran"])
 
 
+def assert_pin_precedes_no_traffic_deploy(calls):
+    """L3: traffic is pinned to the serving revision BEFORE the --no-traffic deploy."""
+    lines = calls.splitlines()
+    pins = [
+        i
+        for i, x in enumerate(lines)
+        if x.startswith("gcloud run services update-traffic")
+        and f"--to-revisions={PREV}=100" in x
+    ]
+    deploy = [i for i, x in enumerate(lines) if x.startswith("gcloud run deploy ")]
+    assert pins and deploy and pins[0] < deploy[0], lines
+
+
 def test_success_shifts_traffic_and_records_summary(tmp_path):
     r = run_workflow(tmp_path, serving=REPO + "@sha256:" + "d" * 64)
     assert not r["failed"]
@@ -258,6 +277,27 @@ def test_success_shifts_traffic_and_records_summary(tmp_path):
     ):
         assert needle in r["summary"]
     assert r["steps"]["candidate"]["outputs"]["revision"] == NEW
+    assert_pin_precedes_no_traffic_deploy(r["calls"])
+
+
+def test_verified_tag_is_added_only_after_the_shift_succeeded(tmp_path):
+    r = run_workflow(tmp_path, serving=REPO + "@sha256:" + "d" * 64)
+    lines = r["calls"].splitlines()
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    digest = "sha256:" + "a" * 64
+    tag = f"gcloud artifacts docker tags add {REPO}@{digest} {REPO}:verified-{sha}"
+    shift = f"--to-revisions={NEW}=100"
+    assert tag in lines
+    assert lines.index(tag) > max(i for i, x in enumerate(lines) if shift in x)
+    assert lines.index(tag) < min(
+        i for i, x in enumerate(lines) if "run jobs update" in x
+    )
+    # a failing tag step rolls traffic back BEFORE the ingest job image changes
+    r = run_workflow(
+        tmp_path / "f", fail="verified", serving=REPO + "@sha256:" + "d" * 64
+    )
+    assert r["failed"] and ran(r, "Roll back") and serving_revision(r) == PREV
+    assert "jobs update" not in r["calls"] and not ran(r, "Update the ingest")
 
 
 def test_first_deploy_503_accepted_only_for_placeholder_serving_revision(tmp_path):
@@ -287,14 +327,14 @@ def test_smoke_failure_skips_shift_and_keeps_previous_revision(tmp_path, sc):
     r = run_workflow(tmp_path, serving=REPO + "@sha256:" + "d" * 64, **sc)
     assert r["failed"] and not ran(r, "Shift") and not ran(r, "Roll back")
     assert serving_revision(r) == PREV
-    assert "jobs update" not in r["calls"]
+    assert "jobs update" not in r["calls"] and "tags add" not in r["calls"]
     assert "| Traffic shift | skipped |" in r["summary"]
 
 
 def test_shift_failure_rolls_back_to_previous_revision(tmp_path):
     r = run_workflow(tmp_path, fail="jobs", serving=REPO + "@sha256:" + "d" * 64)
     assert r["failed"] and ran(r, "Roll back")
-    assert serving_revision(r) == PREV
+    assert serving_revision(r) == PREV and "tags add" in r["calls"]  # stays verified
     r = run_workflow(
         tmp_path / "b", fail="shift_first", serving=REPO + "@sha256:" + "d" * 64
     )

@@ -37,12 +37,51 @@ def dev_commit(rev_parse) -> str:
             "HEAD is not a merge commit: the production promotion PR must use a merge commit "
             "(no squash or rebase) so HEAD^2 is the reviewed development commit (ADR-006)"
         )
+    if rev_parse("HEAD^3"):
+        raise ValueError(
+            "HEAD has a third parent (octopus merge): the promotion PR must be a plain two-parent "
+            "merge of development into main so HEAD^2 is the only promoted commit"
+        )
+    main_tree, dev_tree = rev_parse("HEAD^{tree}"), rev_parse("HEAD^2^{tree}")
+    if not (
+        main_tree
+        and dev_tree
+        and dev.SHA_RE.match(main_tree)
+        and dev.SHA_RE.match(dev_tree)
+        and main_tree == dev_tree
+    ):
+        raise ValueError(
+            f"main tree {main_tree} differs from development tree {dev_tree} (HEAD^2): main holds "
+            "changes development lacks (for example a hotfix not yet merged back into development), "
+            "so Terraform would apply main's code while the image comes from development. Merge main "
+            "into development, wait for its dev deploy, then promote again"
+        )
     return sha
 
 
+def hotfix_commit(value: str, is_ancestor) -> str:
+    """Validate the workflow_dispatch input: a full lowercase SHA that is an ancestor of main's HEAD."""
+    if not dev.SHA_RE.match(value):
+        raise ValueError("hotfix_commit must be a full 40-character lowercase hex commit SHA")
+    if not is_ancestor(value):
+        raise ValueError(f"hotfix_commit {value} is not an ancestor of the HEAD of main")
+    return value
+
+
+def git_is_ancestor(sha: str) -> bool:
+    return (
+        subprocess.run(  # noqa: S603
+            ["git", "merge-base", "--is-ancestor", sha, "HEAD"],  # noqa: S607
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+
+
 def git_rev_parse(rev: str) -> str | None:
+    suffix = "" if rev.endswith("}") else "^{commit}"
     p = subprocess.run(  # noqa: S603
-        ["git", "rev-parse", "--verify", "--quiet", rev + "^{commit}"],  # noqa: S607
+        ["git", "rev-parse", "--verify", "--quiet", rev + suffix],  # noqa: S607
         capture_output=True,
         text=True,
     )
@@ -82,6 +121,7 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check-config")
     sub.add_parser("dev-commit")
+    sub.add_parser("hotfix-commit")  # reads HOTFIX_COMMIT
     sub.add_parser("image-digest").add_argument("describe_json")
     c = sub.add_parser("same-digest")
     c.add_argument("source")
@@ -103,6 +143,11 @@ def main(argv=None) -> int:
             _out("deploy", "true" if ready and not missing else "false")
         elif a.cmd == "dev-commit":
             _out("dev_commit", dev_commit(git_rev_parse))
+        elif a.cmd == "hotfix-commit":
+            _out(
+                "hotfix_commit",
+                hotfix_commit(os.environ.get("HOTFIX_COMMIT", ""), git_is_ancestor),
+            )
         elif a.cmd == "image-digest":
             _out("digest", image_digest(_load(a.describe_json)))
         elif a.cmd == "same-digest":

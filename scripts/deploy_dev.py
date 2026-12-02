@@ -16,8 +16,8 @@ import urllib.request
 
 # SAD "Review and apply": never destroy (or replace) these through CI.
 PROTECTED_TYPES = ("google_firestore_database", "google_storage_bucket")
-DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
+SHA_RE = re.compile(r"^[0-9a-f]{40}\Z")  # \Z: no trailing newline
 PLACEHOLDER_IMAGE = "us-docker.pkg.dev/cloudrun/container/hello"
 REQUIRED_VARS = ("GCP_WIF_PROVIDER", "GCP_DEPLOYER_SA", "GCP_PROJECT_ID", "OWNER_EMAIL")
 # One fixed, generic, in-scope-agnostic question: any valid AskResult status (or busy) passes.

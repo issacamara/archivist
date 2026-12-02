@@ -30,7 +30,9 @@ if a[:2] == ["auth", "configure-docker"]:
 if a[:4] == ["artifacts", "docker", "images", "describe"]:  # prod promotion lookups
     ref = a[4]
     if "/dev-archivist/" in ref:
-        if sc.get("dev_missing"):
+        if sc.get("dev_missing") or (
+            ":verified-" in ref and sc.get("dev_unverified")  # only sha-<commit> exists
+        ):
             sys.exit(1)
         print(json.dumps({"image_summary": {"digest": "sha256:" + "a" * 64}}))
         sys.exit(0)
@@ -39,6 +41,9 @@ if a[:4] == ["artifacts", "docker", "images", "describe"]:  # prod promotion loo
         sys.exit(1)
     print(json.dumps({"image_summary": {"digest": json.load(open(cp))["digest"]}}))
     sys.exit(0)
+if a[:4] == ["artifacts", "docker", "tags", "add"]:  # deploy-dev: verified-<sha> after the shift
+    assert "@sha256:" in a[4] and ":verified-" in a[5], a
+    sys.exit(1 if fail == "verified" else 0)
 if a[:3] == ["run", "services", "describe"]:
     print(json.dumps(svc))
     sys.exit(0)
