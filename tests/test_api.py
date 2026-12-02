@@ -1,6 +1,7 @@
 import json
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -9,23 +10,32 @@ from fastapi.testclient import TestClient
 
 from archivist.api import (
     AskRequest,
-    EntryCreate,
     EntryUpdate,
     Settings,
     create_app,
     enforce_ask_cap,
 )
+from archivist.index import IndexState, Passage
+from tests.fakes import FakeEntryStore
 
 OWNER = "owner@example.com"
 SA = "deployer@proj.iam.gserviceaccount.com"
 IAP = {"X-Goog-Authenticated-User-Email": f"accounts.google.com:{OWNER}"}
+P = Passage(id="c1", chapter="C", section="S", page_start="1", page_end="1", text="t")
+R = SimpleNamespace(
+    get_many=lambda ids: [P],
+    version="v",
+    manifest=SimpleNamespace(edition="e", chunk_count=1, embedding_model="m"),
+)
 CONTRACT = Path("docs/architecture/contracts/openapi.yaml")
 
 
 def make_app(limit=200):
     app = create_app(
-        Settings(allowed_principals=frozenset({OWNER, SA}), ask_daily_limit=limit)
+        Settings(allowed_principals=frozenset({OWNER, SA}), ask_daily_limit=limit),
+        entry_store=FakeEntryStore(),
     )
+    app.state.index = IndexState("loaded", "", R)
     # these tests exercise the guards with a stub; the real route is in tests/answer
     app.router.routes = [r for r in app.router.routes if r.path != "/api/ask"]
 
@@ -33,27 +43,19 @@ def make_app(limit=200):
     def ask(body: AskRequest, _=Depends(enforce_ask_cap)):
         return {"status": "no_passage"}
 
-    @app.post("/api/entries", status_code=201)
-    def save(body: EntryCreate):
-        return {}
-
-    @app.patch("/api/entries/{id}")
-    def edit(id: str, body: EntryUpdate):
-        return {}
-
-    @app.delete("/api/entries/{id}", status_code=204)
-    def delete(id: str):
-        return None
-
-    @app.get("/api/entries")
-    def entries():
-        return []
-
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
 
     return app
+
+
+def saved(c):
+    return c.post(
+        "/api/entries",
+        headers=IAP,
+        json={"question": "q", "answer": "a", "citation_ids": ["c1"]},
+    ).json()["id"]
 
 
 @pytest.fixture
@@ -108,8 +110,8 @@ def test_empty_allowlist_fails_closed():
 
 
 def test_healthz_exempt(client):
-    # no IAP header and not 403; 503 because this app has no index (tests/index)
-    assert client.get("/healthz").status_code == 503
+    # no IAP header and not 403 (the fake index here is loaded)
+    assert client.get("/healthz").status_code == 200
 
 
 def test_settings_from_env():
@@ -161,7 +163,9 @@ def test_same_origin_and_no_origin_accepted(client):
         == 200
     )
     assert client.post("/api/ask", headers=IAP, json=ask_body()).status_code == 200
-    assert client.delete("/api/entries/1", headers=IAP).status_code == 204
+    assert (
+        client.delete(f"/api/entries/{saved(client)}", headers=IAP).status_code == 204
+    )
 
 
 def test_malformed_json_is_400_envelope(client):
@@ -282,7 +286,9 @@ def test_entry_update_needs_a_field_and_forbids_citation(client):
         == 400
     )
     assert (
-        client.patch("/api/entries/1", headers=IAP, json={"answer": "ok"}).status_code
+        client.patch(
+            f"/api/entries/{saved(client)}", headers=IAP, json={"answer": "ok"}
+        ).status_code
         == 200
     )
 
@@ -396,7 +402,12 @@ def test_entry_update_rejects_null_empty_whitespace(client, body):
     "body", [{"question": "q"}, {"answer": "a"}, {"question": "q", "answer": "a"}]
 )
 def test_entry_update_accepts_either_or_both(client, body):
-    assert client.patch("/api/entries/1", headers=IAP, json=body).status_code == 200
+    assert (
+        client.patch(
+            f"/api/entries/{saved(client)}", headers=IAP, json=body
+        ).status_code
+        == 200
+    )
 
 
 @pytest.mark.parametrize("extra", [{"form": None}, {"clarification": None}])
