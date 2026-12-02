@@ -3,7 +3,7 @@ import threading
 from datetime import timedelta
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 from google.genai import errors
 from pydantic import BaseModel
@@ -246,6 +246,10 @@ def api_error(code, status, message="x"):
     )
 
 
+def api_body(code, status, message="x"):
+    return {"error": {"code": code, "status": status, "message": message}}
+
+
 def kind_of(exc):
     t = models.GenaiTransport(FakeGenai(exc=exc))
     with pytest.raises((ModelFailure, Rejected)) as e:
@@ -262,12 +266,28 @@ def kind_of(exc):
         (api_error(503, "UNAVAILABLE"), "server"),
         (api_error(400, "INVALID_ARGUMENT"), "rejected"),
         (api_error(403, "PERMISSION_DENIED"), "rejected"),
-        (httpx.ReadTimeout("t"), "timeout"),
-        (httpx.ConnectError("c"), "server"),
+        # the SDK's own classes, as it raises them (ClientError 4xx, ServerError 5xx)
+        (errors.ClientError(429, api_body(429, "RESOURCE_EXHAUSTED")), "rate"),
+        (errors.ServerError(503, api_body(503, "UNAVAILABLE")), "server"),
+        (errors.ClientError(400, api_body(400, "INVALID_ARGUMENT")), "rejected"),
+        # real httpx2 classes: genai raises these, never httpx (a dev-only package)
+        (httpx2.TimeoutException("t"), "timeout"),
+        (httpx2.ConnectError("c"), "server"),
+        (httpx2.ReadError("r"), "server"),
+        (httpx2.WriteError("w"), "server"),
+        (httpx2.RemoteProtocolError("p"), "server"),
+        (TimeoutError("t"), "timeout"),
     ],
 )
 def test_transport_error_classes(exc, expected):
     assert kind_of(exc) == expected
+
+
+def test_embed_translates_real_httpx2_error():
+    t = models.GenaiTransport(FakeGenai(exc=httpx2.ConnectError("c")))
+    with pytest.raises(ModelFailure) as e:
+        t.embed("m", ["x"], 30)
+    assert e.value.kind == "server"
 
 
 def test_transport_does_not_carry_error_text():

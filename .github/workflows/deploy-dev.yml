@@ -37,6 +37,7 @@ jobs:
       TF_IN_AUTOMATION: '1'
       TF_INPUT: '0'
       TF_ENV: dev
+      # Single source for the region: also passed to Terraform below, so a `region` in EXTRA_VARS cannot diverge.
       REGION: europe-west1
       SERVICE: archivist
       JOB: archivist-ingest
@@ -96,8 +97,8 @@ jobs:
           sr=false
           [ "$SECRETS_READY" = "true" ] && sr=true
           jq -n --argjson extra "$extra" --arg p "$GCP_PROJECT_ID" --arg e "$TF_ENV" --arg o "$OWNER_EMAIL" \
-            --arg c "${IAP_OAUTH_CLIENT_ID:-}" --argjson s "$sr" \
-            '$extra + {project_id: $p, environment: $e, owner_email: $o, iap_oauth_client_id: $c, secrets_ready: $s}' \
+            --arg c "${IAP_OAUTH_CLIENT_ID:-}" --argjson s "$sr" --arg r "$REGION" \
+            '$extra + {project_id: $p, environment: $e, owner_email: $o, iap_oauth_client_id: $c, secrets_ready: $s, region: $r}' \
             > "$RUNNER_TEMP/apply.tfvars.json"
           terraform init -backend-config="env/${TF_ENV}.backend.hcl" -input=false
           terraform plan -input=false -lock-timeout=300s -out="$RUNNER_TEMP/tfplan" \

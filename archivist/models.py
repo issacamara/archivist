@@ -281,7 +281,8 @@ def _is_daily_quota(exc: Any) -> bool:
 
 def _translate(exc: Exception) -> Exception:
     """Map a client exception to ModelFailure/Rejected without carrying its text."""
-    import httpx
+    # google-genai raises httpx2 (not httpx, a dev-only dependency) exceptions.
+    import httpx2 as httpx
     from google.genai import errors
 
     if isinstance(exc, httpx.TimeoutException | TimeoutError):

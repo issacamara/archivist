@@ -4,7 +4,7 @@ Archivist project generated from the software factory template
 
 ## Project status
 
-This project starts with factory instructions and GitHub record templates. Its selected deployment target is **gcp** for both development and production. Architecture approval determines the stack, real CI, deployment, verification and rollback.
+Archivist is a grounded DAMA-DMBOK2 study assistant: a single FastAPI service that answers from one book (ingested from a PDF into an in-memory index), cites chapter, section and printed page, and keeps saved entries in Firestore, behind IAP, on Cloud Run (ADR-001 to ADR-007). The code, Terraform and delivery workflows are implemented on the `epic/5` branch (epic #5, PR #46 into `development`) and are not yet promoted: nothing is deployed until the owner completes the live run (#24). The selected deployment target is **gcp** for both development and production. The repository is **public**.
 
 ## Factory source
 
@@ -12,9 +12,36 @@ The factory revision is `a0b00b49b3438a60741c8563c424a0982c2e6a67`. The agents, 
 
 ## Project layout
 
-Create real artifacts when needed under docs/intake, docs/requirements, docs/ux, docs/architecture/decisions, docs/architecture/contracts, docs/architecture/diagrams and docs/planning. Add src and tests when implementing the approved stack. Required UML sources use PlantUML .puml files.
+| Path | Content |
+| --- | --- |
+| `archivist/` | Python service: `api.py` (FastAPI app, guards, error envelope), `answer.py` (retrieval, prompt, grounded answer), `models.py` (Gemini client with fallback and backoff), `index.py` (index loader and retriever), `ingest.py` (PDF to index job, `python -m archivist.ingest`), `entries.py` (saved entries on Firestore), `citations.py` |
+| `web/` | React and Vite UI (`web/src`), served by the service from `web/dist`; `web/src/api/schema.d.ts` is generated from the contract |
+| `tests/` | pytest suites per module, `tests/e2e` (Chromium and accessibility, run explicitly) and deploy script tests |
+| `infra/bootstrap`, `infra/app` | Terraform: per-project bootstrap (state, WIF, budget) and the workload (Cloud Run, bucket, Firestore, secrets) |
+| `scripts/`, `.github/` | Factory and deploy tooling, CI and deploy workflows |
+| `docs/` | `requirements` (BRD), `ux`, `architecture` (SAD, `adr/`, `contracts/openapi.yaml`, diagrams), `operations/runbook-archivist.md` |
+| `Dockerfile` | Multi-stage image for the Cloud Run service and the ingest job |
 
-The selected deploy guidance is in deploy/gcp/README.md. GitHub issue, PR and workflow guidance is under .github. Linked GitHub records carry approvals, planning and delivery evidence.
+The selected deploy guidance is in `deploy/gcp/README.md`. GitHub issue, PR and workflow guidance is under `.github`. Linked GitHub records carry approvals, planning and delivery evidence.
+
+## Run, test and ingest
+
+Python 3.12 with `uv`, Node as in `web/.nvmrc`, Docker for the emulator.
+
+```sh
+uv sync --frozen                                  # runtime and dev dependencies (uv.lock)
+uv run ruff check . && uv run ruff format --check .
+# Firestore emulator for the entries tests (CI starts the same image):
+docker run -d --name firestore -p 8080:8080 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+  gcloud emulators firestore start --host-port=0.0.0.0:8080
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 uv run pytest
+npm --prefix web ci && npm --prefix web test -- --run && npm --prefix web run build
+npm --prefix web run gen:api                      # regenerate web/src/api/schema.d.ts, then git diff must be clean
+```
+
+Run the app (needs a corpus bucket with an index; without one `/healthz` answers 503 `no_index`): set `ALLOWED_PRINCIPALS`, `CORPUS_BUCKET`, `EMBEDDING_MODEL_ID`, `PRIMARY_MODEL_ID`, `FALLBACK_MODEL_ID`, `GEMINI_API_KEY` (plus optional `ASK_DAILY_LIMIT`, `ASK_MIN_SCORE`, `ASK_TOP_K`, `STATIC_DIR`, `GOOGLE_CLOUD_PROJECT`) and start `uv run uvicorn --factory archivist.api:create_app --port 8080 --no-access-log`. Requests need the IAP header `X-Goog-Authenticated-User-Email: accounts.google.com:<allowed principal>`. The app logs metadata only (INFO for `archivist.*`: `ask_tuning`, per-ask `best`, `above`, `cited`, index load), never questions, answers or passages.
+
+Ingest (the only PDF under `source/` of the corpus bucket, or choose one with `--pdf`): `python -m archivist.ingest --edition "<edition and printing>"` with `CORPUS_BUCKET`, `GEMINI_API_KEY`, `PRIMARY_MODEL_ID`, `FALLBACK_MODEL_ID` and `EMBEDDING_MODEL_ID` set; in the cloud it runs as the `archivist-ingest` job (runbook section 5). Build the image with `docker build -t archivist:local .`; CI then imports every module and translates real provider errors inside it.
 
 ## Bootstrap infrastructure (owner apply steps)
 
@@ -50,7 +77,7 @@ Owner steps, in order:
 3. Add a version to `gemini-api-key`; create the OAuth consent screen and IAP OAuth client and add its secret as a version of `iap-oauth-client-secret`.
 4. Set `iap_oauth_client_id` and `secrets_ready = true` and apply again. Skipping step 3 and flipping the flag fails the plan because the secret version is missing.
 
-Other settings: `owner_email` (required); for dev set `prod_deployer_email` (`deployer@<prod project>.iam.gserviceaccount.com`) so the prod deployer can read the dev repository. If a first apply fails midway, fix the cause and re-run it; Terraform resumes from state.
+Other settings: `owner_email` (required); the retrieval tuning variables `ask_min_score` (0 to 1, default 0.30) and `ask_top_k` (integer 1 to 20, default 8) are written to the service as `ASK_MIN_SCORE` and `ASK_TOP_K` (set them in the tfvars or `DEV_TF_EXTRA_VARS`; a hand-edited service env is reverted by the next apply, runbook 10.7); `ask_daily_limit` (default 200); Terraform also sets `GOOGLE_CLOUD_PROJECT` to the project id on the service, and `region` (default `europe-west1`) is passed by both deploy workflows from their `REGION` value, so change it in `deploy-dev.yml` and `deploy-prod.yml` together, not through `*_TF_EXTRA_VARS`; for dev set `prod_deployer_email` (`deployer@<prod project>.iam.gserviceaccount.com`) so the prod deployer can read the dev repository. If a first apply fails midway, fix the cause and re-run it; Terraform resumes from state.
 
 Notes: the startup probe is TCP, with no HTTP liveness probe, because `/healthz` returns 503 until an index exists (SAD first-deploy exception); readiness of the index is checked by the deploy smoke test. The deployer gets `roles/iam.serviceAccountUser` only on the runtime and ingest accounts. The provider has no write-only argument for the IAP OAuth client secret, so that secret is stored in state (T12, private state bucket). `google-beta` is pinned alongside `google` (both `~> 7.30`) only for `google_project_service_identity`, which is beta-only. Static checks: `terraform fmt -check -recursive infra`, `terraform -chdir=infra/app init -backend=false && terraform -chdir=infra/app validate`, `tflint --chdir infra/app`, `trivy config infra/app`.
 
@@ -107,4 +134,4 @@ After applying `infra/bootstrap` for an environment, the owner sets these reposi
 
 If a required variable is missing the job ends with a `SKIPPED` warning annotation and the sticky comment says so; no plan is claimed. The planner has no Secret Manager access, so speculative plans never read Secret Manager data: `secrets_ready` is forced to `false` and `iap_oauth_client_id` to empty (these keys in `TF_EXTRA_VARS` are overridden). Once `secrets_ready` is true in the applied state, the plan therefore shows two standing changes (`GEMINI_API_KEY` removed from both the Cloud Run service and the ingest job), and `google_iap_settings.app` is listed as secrets-gated rather than counted as a destroy; the apply plan in the deploy workflow keeps all three. The IAP OAuth client secret remains in state (T12, accepted). `infra/bootstrap` is applied by the owner and is not planned in CI. The plan logic lives in `.github/scripts/terraform-plan.sh` and is tested offline with a fake terraform in `tests/test_terraform_plan_script.py`; the comment body redacts secrets and emails and neutralises code fences and `@` mentions.
 
-Accepted risk (F5, T12): the planner has `roles/storage.objectViewer` on the state bucket and the state holds the IAP OAuth client secret, so code in a same-repository PR that reaches the OIDC plan job can read it. This is acceptable for a single-owner private repository. Mitigations: fork PRs get no OIDC or variables, the WIF provider accepts only this repository, the plan job runs only for PRs into `development`, `epic/**` and `main`, and the owner reviews every PR, including changes to workflows and scripts, before merge.
+Accepted risk (F5, T12): the planner has `roles/storage.objectViewer` on the state bucket and the state holds the IAP OAuth client secret, so code in a same-repository PR that reaches the OIDC plan job can read it. This is accepted for a single-owner repository; the repository is public, so the sticky plan comment is redacted and public, and the owner decision on that wording is tracked in the PR that introduced this change. Mitigations: fork PRs get no OIDC or variables, the WIF provider accepts only this repository, the plan job runs only for PRs into `development`, `epic/**` and `main`, and the owner reviews every PR, including changes to workflows and scripts, before merge.

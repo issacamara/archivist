@@ -130,6 +130,34 @@ def test_busy_is_retried_with_backoff_then_succeeds():
     assert tr.count(EMBED) == 2 and ix.current_version(store)
 
 
+def test_429_from_the_real_sdk_error_class_backs_off_and_succeeds():
+    # Real google-genai error through GenaiTransport (no fabricated ModelFailure):
+    # a ModuleNotFoundError here would kill ingest on its first 429 (#47).
+    from types import SimpleNamespace
+
+    from google.genai import errors
+
+    from archivist.models import GenaiTransport, ModelClient
+
+    calls = []
+
+    def embed_content(**kw):
+        calls.append(kw)
+        if len(calls) == 1:
+            raise errors.ClientError(
+                429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED"}}
+            )
+        vec = SimpleNamespace(values=[1.0] + [0.0] * 767)
+        return SimpleNamespace(embeddings=[vec] * len(kw["contents"]))
+
+    clock = FakeClock()
+    sdk = SimpleNamespace(models=SimpleNamespace(embed_content=embed_content))
+    client = ModelClient(GenaiTransport(sdk), "p", "f", EMBED, now=clock)
+    store = store_with(build())
+    go(store, client=client, clock=clock)
+    assert len(calls) == 2 and ix.current_version(store)
+
+
 def test_busy_beyond_bounded_wait_fails_and_keeps_progress(monkeypatch):
     from archivist.models import ModelFailure
 
