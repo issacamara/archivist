@@ -29,7 +29,8 @@ components:
       properties:
         error:
           type: string
-          enum: [validation, unauthorized, forbidden, not_found, daily_limit, busy, not_ready]
+          enum: [validation, unauthorized, forbidden, not_found, daily_limit, busy, not_ready, internal]
+          description: "`internal` is an unexpected server error (500); its message is generic and never carries exception details. Every error the app returns uses this envelope, including router-level responses: an unknown path or an entry id that cannot exist is 404 `not_found`; a wrong method is 405 `validation`; malformed JSON is 400 `validation`."
         message: {type: string}
     Citation:
       type: object
@@ -120,10 +121,10 @@ components:
       description: Validation failure
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Unauthorized:
-      description: Identity header missing or principal not allowed (normally stopped by IAP first)
+      description: "Sent by IAP, before a request reaches the app, when the user is not signed in. The app itself never returns 401: a missing or unlisted principal is 403 (error=forbidden)."
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     Forbidden:
-      description: Authenticated principal is not in the app's allowed principals (error=forbidden; ADR-004)
+      description: Identity header missing, principal not in the app's allowed principals, or a cross-origin mutating request (error=forbidden; ADR-004). Applies to every /api path, including unknown ones.
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     NotFound:
       description: Entry not found
@@ -147,8 +148,23 @@ paths:
                   status: {type: string, const: ok}
                   index_version: {type: string}
                   build: {type: string, description: Commit SHA of the image}
+                  edition: {type: string}
+                  chunk_count: {type: integer}
+                  embedding_model: {type: string}
         '503':
-          description: Index not loaded
+          description: >-
+            Index not loaded, failed to load or built with another embedding model or
+            dimension; never contains corpus text. The index loads once at startup; reason `loading` is only observable before the server listens (uvicorn listens after startup), so probes normally see the other codes. EMBEDDING_DIMS is a code constant (768); EMBEDDING_MODEL_ID must be set (unset fails closed with embedding_mismatch). A load longer than the startup probe window (24 x 5 s) fails the revision.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, reason]
+                properties:
+                  status: {type: string, const: not_ready}
+                  reason:
+                    type: string
+                    enum: [loading, no_index, invalid_index, embedding_mismatch, load_error]
   /api/ask:
     post:
       summary: Answer a question from the book; stores nothing
