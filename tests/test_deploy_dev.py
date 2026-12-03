@@ -132,7 +132,7 @@ ASK = (200, "application/json", json.dumps({"status": "no_passage"}))
 def fetcher(**override):
     routes = {
         "/": HTML,
-        "/healthz": HEALTH,
+        "/health": HEALTH,
         "/api/entries": ENTRIES,
         "/api/ask": ASK,
         **override,
@@ -154,8 +154,8 @@ def test_smoke_passes():
     [
         {"/": (200, "text/html", "<html>sign in</html>")},
         {"/": (302, "text/html", "")},
-        {"/healthz": (503, "application/json", "{}")},
-        {"/healthz": (200, "application/json", json.dumps({"status": "ok"}))},
+        {"/health": (503, "application/json", "{}")},
+        {"/health": (200, "application/json", json.dumps({"status": "ok"}))},
         {"/api/entries": (403, "application/json", "{}")},
         {"/api/ask": (500, "application/json", "{}")},
         {"/api/ask": (200, "application/json", json.dumps({"status": "bogus"}))},
@@ -175,7 +175,7 @@ def test_busy_is_a_warning_not_a_failure():
 
 def test_first_deploy_503_exception_only_when_flagged():
     over = {
-        "/healthz": (503, "application/json", "{}"),
+        "/health": (503, "application/json", "{}"),
         "/api/ask": (503, "application/json", json.dumps({"error": "not_ready"})),
     }
     fails, warns = d.smoke(fetcher(**over), True)

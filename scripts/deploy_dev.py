@@ -116,9 +116,9 @@ def check_healthz(
         return [], []
     if status == 503 and first_deploy:
         return [], [
-            "/healthz 503 accepted: first deploy, no index yet (documented SAD exception)"
+            "/health 503 accepted: first deploy, no index yet (documented SAD exception)"
         ]
-    return [f"/healthz expected 200 with index_version, got {status}"], []
+    return [f"/health expected 200 with index_version, got {status}"], []
 
 
 def check_entries(status: int, body) -> list[str]:
@@ -181,7 +181,7 @@ def smoke(fetch, first_deploy: bool) -> tuple[list[str], list[str]]:
 
     for method, path, body in (
         ("GET", "/", None),
-        ("GET", "/healthz", None),
+        ("GET", "/health", None),
         ("GET", "/api/entries", None),
         ("POST", "/api/ask", ASK_BODY),
     ):
@@ -190,7 +190,7 @@ def smoke(fetch, first_deploy: bool) -> tuple[list[str], list[str]]:
             return fails + redirected(path, s, t), warns
         if path == "/":
             fails += check_shell(s, c, t)
-        elif path == "/healthz":
+        elif path == "/health":
             f, w = check_healthz(s, js(t), first_deploy)
             fails, warns = fails + f, warns + w
         elif path == "/api/entries":

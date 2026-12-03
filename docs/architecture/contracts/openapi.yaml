@@ -132,7 +132,7 @@ components:
 security:
   - iap: []
 paths:
-  /healthz:
+  /health:
     get:
       security: []
       summary: Readiness (Cloud Run probes call it inside the container, not through IAP)

@@ -64,7 +64,7 @@ Contract file: [contracts/openapi.yaml](contracts/openapi.yaml) (frozen at appro
 
 | Method and path | Purpose | Success | Failures |
 | --- | --- | --- | --- |
-| `GET /healthz` | Readiness; 200 only when the index is loaded (Cloud Run probes call it inside the container, not through IAP) | 200 `{status, index_version, build}` | 503 index not loaded |
+| `GET /health` | Readiness; 200 only when the index is loaded (Cloud Run probes call it inside the container, not through IAP) | 200 `{status, index_version, build}` | 503 index not loaded |
 | `POST /api/ask` | Answer a question; stores nothing | 200 `AskResult` | 400 validation, 401/403 identity, 429 daily cap, 503 `busy` (both free models unavailable, with `Retry-After`) or `not_ready` |
 | `GET /api/entries` | Saved entries, newest first | 200 list | 401/403 |
 | `POST /api/entries` | Save `{question, answer, citation_ids}`; server resolves citations from the index | 201 entry | 400 (empty fields or unknown citation ID), 401/403 |
@@ -206,7 +206,7 @@ Highest risks: wrong or invented citations, answers that go beyond the book, fre
 | T4 | Entry with markup renders as text; no `dangerouslySetInnerHTML` | Static + component + E2E | CI | ESLint, Vitest, Playwright |
 | Contract drift | Generated TypeScript types from `openapi.yaml` are current (`npm run gen:api && git diff --exit-code`); FastAPI schema matches the contract | Static | CI | Job log |
 | Infrastructure | `terraform fmt -check`, `validate`, `tflint`, trivy config; plan reviewed on PR | Static | CI | Job logs, plan comment |
-| Deployment | Candidate smoke through IAP with the deployer SA identity: `/` returns the React shell, `/healthz` 200 with index version, `GET /api/entries` 200, one fixed generic `POST /api/ask` returns a valid status (or `busy`, recorded as a warning, not a failure, since free quota is outside the release) | Smoke | Candidate revision tag URL in each env | Workflow log |
+| Deployment | Candidate smoke through IAP with the deployer SA identity: `/` returns the React shell, `/health` 200 with index version, `GET /api/entries` 200, one fixed generic `POST /api/ask` returns a valid status (or `busy`, recorded as a warning, not a failure, since free quota is outside the release) | Smoke | Candidate revision tag URL in each env | Workflow log |
 | AC-001, AC-012, AC-013, AC-002, AC-005, AC-006, AC-009 | Owner trial: 10 questions, 5 scenarios, rubric; the model per answer is recorded | Manual | Production (or dev, owner's choice) with the real book index; image digest recorded | Owner scoring sheet (outside the app) |
 | AC-014 | Spend reported after trial | Manual | Billing report | Owner record |
 | AC-011, BR-009 | Review of every trial input and example question: only generic names and fictional values | Manual | Owner trial inputs (outside the app); fixture PDF and test data in CI reviewed in code review | Owner review record in the trial sheet; PR review of fixtures |
@@ -252,7 +252,7 @@ Artifact identity: OCI image digest `sha256:...` built from one development comm
 
 Deploy mechanism (ADR-006): Terraform owns the service, job, IAP, IAM and settings; the image is rolled by `gcloud run deploy --image <digest> --no-traffic --tag cand-<short-sha>`. The candidate's tag URL is smoke-tested through IAP with the deployer SA identity (token per the Cloud Run IAP programmatic-access procedure, verified at the first deployment); only on success does traffic move with `gcloud run services update-traffic --to-revisions=<new>=100`, and the ingest job image is updated to the same digest.
 
-Health checks: Cloud Run startup probe and liveness on `/healthz` inside the container (200 only when the index is loaded). The smoke test is listed in the test strategy.
+Health checks: Cloud Run startup probe and liveness on `/health` inside the container (200 only when the index is loaded). The smoke test is listed in the test strategy.
 
 Failure handling and rollback:
 - Smoke fails on the candidate: no traffic moved; workflow fails; the environment remains on the previous revision; the failing revision is left without traffic for diagnosis. A defect follows triage.
@@ -270,7 +270,7 @@ First-deploy bootstrap order (the Cloud Run service needs an image, and Artifact
 1. Owner bootstrap (`infra/bootstrap`), consent screen and OAuth client, secrets versions (see Terraform prerequisites).
 2. First `terraform apply` of `infra/app` with a placeholder image (`us-docker.pkg.dev/cloudrun/container/hello`, set as the initial `image` variable); this creates Artifact Registry, the service (IAP, IAM), the job, Firestore and buckets, and is the only apply that sets an image (later applies ignore image changes).
 3. The workflow builds and pushes the image to Artifact Registry.
-4. `gcloud run deploy --image <digest> --no-traffic --tag cand-<sha>`, IAP smoke test, then traffic shift. The ingest job image is updated to the same digest, then the owner uploads the PDF and runs the first ingest; `/healthz` returns 503 until an index exists, so the first revision is shifted after ingest or accepted with a documented 503 smoke exception for the first deploy only.
+4. `gcloud run deploy --image <digest> --no-traffic --tag cand-<sha>`, IAP smoke test, then traffic shift. The ingest job image is updated to the same digest, then the owner uploads the PDF and runs the first ingest; `/health` returns 503 until an index exists, so the first revision is shifted after ingest or accepted with a documented 503 smoke exception for the first deploy only.
 In production the digest is copied from the dev registry first (ADR-006), so step 3 is a copy.
 
 Re-ingest (new PDF printing or embedding model): owner uploads, runs `gcloud run jobs execute archivist-ingest --region europe-west1 --args=--edition="<edition and printing>" --wait`, checks the job log (chunk count, outline coverage, page-label coverage, embedding model), then rolls a revision. A new source (TOGAF) is a separate architecture change and repeats the trial (AC-018).

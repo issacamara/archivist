@@ -180,7 +180,7 @@ def _principal(request: Request) -> str:
 def _guard(request: Request, settings: Settings) -> JSONResponse | None:
     if not request.url.path.startswith(
         "/api"
-    ):  # /healthz and the static app are exempt
+    ):  # /health and the static app are exempt
         return None
     principal = _principal(request)
     if not principal or principal not in settings.allowed_principals:
@@ -283,7 +283,7 @@ def create_app(
 
     install(app, entry_store, os.environ.get("GOOGLE_CLOUD_PROJECT"))
 
-    @app.get("/healthz", include_in_schema=False)
+    @app.get("/health", include_in_schema=False)
     async def healthz(request: Request):
         st: IndexState = request.app.state.index
         if st.retriever is None:

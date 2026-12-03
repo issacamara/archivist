@@ -45,7 +45,7 @@ def make_app(limit=200):
     def ask(body: AskRequest, _=Depends(enforce_ask_cap)):
         return {"status": "no_passage"}
 
-    @app.get("/healthz")
+    @app.get("/health")
     def healthz():
         return {"status": "ok"}
 
@@ -113,7 +113,7 @@ def test_empty_allowlist_fails_closed():
 
 def test_healthz_exempt(client):
     # no IAP header and not 403 (the fake index here is loaded)
-    assert client.get("/healthz").status_code == 200
+    assert client.get("/health").status_code == 200
 
 
 def test_settings_from_env():
