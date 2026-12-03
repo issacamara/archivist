@@ -1,2 +1,2 @@
-bucket = "dev-archivist-tfstate"
+bucket = "dev-archibot-tfstate"
 prefix = "app"
