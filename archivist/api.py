@@ -178,9 +178,7 @@ def _principal(request: Request) -> str:
 
 
 def _guard(request: Request, settings: Settings) -> JSONResponse | None:
-    if not request.url.path.startswith(
-        "/api"
-    ):  # /health and the static app are exempt
+    if not request.url.path.startswith("/api"):  # /health and the static app are exempt
         return None
     principal = _principal(request)
     if not principal or principal not in settings.allowed_principals:

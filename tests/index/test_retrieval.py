@@ -133,8 +133,7 @@ def test_healthz_exempt_from_guards_and_api_still_guarded():
     with client(make_store([unit(0)])) as c:
         assert c.post("/health", content="x").status_code == 405
         assert (
-            c.get("/health", headers={"Origin": "https://evil.test"}).status_code
-            == 200
+            c.get("/health", headers={"Origin": "https://evil.test"}).status_code == 200
         )
         assert c.get("/api/ask").status_code == 403
 
