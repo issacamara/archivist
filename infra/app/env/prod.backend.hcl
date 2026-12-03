@@ -1,2 +1,2 @@
-bucket = "prod-archivist-tfstate"
+bucket = "prod-archibot-tfstate"
 prefix = "app"

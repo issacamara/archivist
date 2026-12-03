@@ -144,7 +144,7 @@ resource "google_project_iam_member" "planner_viewer" {
   member  = "serviceAccount:${google_service_account.planner.email}"
 }
 
-# roles/viewer lacks these three read permissions, which `terraform plan` refresh needs in infra/app
+# roles/viewer lacks these four read permissions, which `terraform plan` refresh needs in infra/app
 # (corpus bucket, bucket IAM members, IAP web Cloud Run IAM members). Read-only metadata and IAM policy
 # reads only: no object data, no secrets, no writes.
 resource "google_project_iam_custom_role" "planner_extra" {
@@ -156,6 +156,7 @@ resource "google_project_iam_custom_role" "planner_extra" {
     "storage.buckets.get",
     "storage.buckets.getIamPolicy",
     "iap.web.getIamPolicy",
+    "iap.webServices.getIamPolicy",
   ]
 }
 
