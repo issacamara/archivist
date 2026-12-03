@@ -54,7 +54,7 @@ runpy.run_path(args[0], run_name="__main__")
 """
 OK_ROUTES = {
     "/": [200, "text/html", '<div id="root"></div>'],
-    "/healthz": [
+    "/health": [
         200,
         "application/json",
         '{"status":"ok","index_version":"v1","build":"x"}',
@@ -64,7 +64,7 @@ OK_ROUTES = {
 }
 FIRST_ROUTES = {
     **OK_ROUTES,
-    "/healthz": [503, "application/json", "{}"],
+    "/health": [503, "application/json", "{}"],
     "/api/ask": [503, "application/json", '{"error":"not_ready"}'],
 }
 

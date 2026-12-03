@@ -18,7 +18,7 @@ The operating guide asks for an immutable artifact identity, development verific
 ## Decision
 
 - Build the image once per development merge; deploy by digest. The production workflow copies the exact digest from the dev registry to the prod registry (prod deployer has reader on the dev repo) and never rebuilds. The promotion PR records the digest and must be a merge commit so `HEAD^2` is the reviewed development commit.
-- Terraform owns service shape and ignores image and traffic. The workflow deploys `--no-traffic --tag cand-<sha>`, smoke-tests the tag URL through IAP as the deployer SA (`/`, `/healthz`, entries list, one generic ask), then moves 100 percent traffic.
+- Terraform owns service shape and ignores image and traffic. The workflow deploys `--no-traffic --tag cand-<sha>`, smoke-tests the tag URL through IAP as the deployer SA (`/`, `/health`, entries list, one generic ask), then moves 100 percent traffic.
 - Rollback: smoke failure moves no traffic. A later fault is rolled back with `update-traffic --to-revisions=<previous>=100`, then fixed through the normal or hotfix process. Index rollback moves the `index/current` pointer back.
 
 ## Alternatives and consequences

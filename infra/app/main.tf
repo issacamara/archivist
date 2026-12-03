@@ -296,7 +296,7 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
 
-      # TCP, not /healthz: /healthz returns 503 until an index exists (SAD first-deploy exception),
+      # TCP, not /health: /health returns 503 until an index exists (SAD first-deploy exception),
       # so an HTTP probe would fail the first revisions. No liveness probe for the same reason.
       startup_probe {
         tcp_socket {

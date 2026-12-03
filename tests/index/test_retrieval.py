@@ -56,10 +56,10 @@ def client(store, dims=4, **kw):
     return TestClient(app)
 
 
-# AC-1 /healthz
+# AC-1 /health
 def test_ac1_healthz_200_with_fixture_index():
     with client(make_store([unit(0), unit(1)])) as c:
-        r = c.get("/healthz")  # no IAP header: exempt
+        r = c.get("/health")  # no IAP header: exempt
     assert r.status_code == 200
     assert r.json() == {
         "status": "ok", "index_version": "abc-20260101T000000Z", "build": "sha123",
@@ -80,14 +80,14 @@ def test_ac1_healthz_200_with_fixture_index():
 def test_ac1_healthz_503_reason_only(store, reason, caplog):
     caplog.set_level(logging.INFO)
     with client(store) as c:
-        r = c.get("/healthz")
+        r = c.get("/health")
     assert r.status_code == 503
     assert r.json() == {"status": "not_ready", "reason": reason}
     assert SECRET not in r.text + caplog.text
 
 
 def test_healthz_503_before_load_without_lifespan():
-    r = TestClient(create_app(Settings(frozenset()), store=FakeStore())).get("/healthz")
+    r = TestClient(create_app(Settings(frozenset()), store=FakeStore())).get("/health")
     assert r.status_code == 503 and r.json()["reason"] == "loading"
 
 
@@ -97,17 +97,17 @@ def test_corrupt_chunk_and_manifest_unhealthy_and_log_has_no_text(caplog):
     ver = ix.current_version(s)
     s.objects[f"index/{ver}/chunks.jsonl"] = f'{{"id": 1, "text": "{SECRET}"}}'.encode()
     with client(s) as c:
-        assert c.get("/healthz").json()["reason"] == "invalid_index"
+        assert c.get("/health").json()["reason"] == "invalid_index"
     s2 = make_store([unit(0)])
     s2.objects[f"index/{ver}/manifest.json"] = b"{not json"
     with client(s2) as c:
-        assert c.get("/healthz").status_code == 503
+        assert c.get("/health").status_code == 503
     s3 = make_store([unit(0), unit(1)])
     s3.objects[f"index/{ver}/chunks.jsonl"] = s3.objects[
         f"index/{ver}/chunks.jsonl"
     ].splitlines()[0]  # partial chunks
     with client(s3) as c:
-        assert c.get("/healthz").status_code == 503
+        assert c.get("/health").status_code == 503
     assert SECRET not in caplog.text
 
 
@@ -117,7 +117,7 @@ def test_store_error_keeps_process_up(caplog):
             raise RuntimeError(SECRET)
 
     with client(Boom()) as c:
-        r = c.get("/healthz")
+        r = c.get("/health")
     assert r.json() == {"status": "not_ready", "reason": "load_error"}
     assert SECRET not in caplog.text
 
@@ -125,16 +125,15 @@ def test_store_error_keeps_process_up(caplog):
 def test_mismatch_logged_clearly(caplog):
     caplog.set_level(logging.ERROR)
     with client(make_store([unit(0)], model="old-model")) as c:
-        c.get("/healthz")
+        c.get("/health")
     assert "index_mismatch" in caplog.text and "old-model" in caplog.text
 
 
 def test_healthz_exempt_from_guards_and_api_still_guarded():
     with client(make_store([unit(0)])) as c:
-        assert c.post("/healthz", content="x").status_code == 405
+        assert c.post("/health", content="x").status_code == 405
         assert (
-            c.get("/healthz", headers={"Origin": "https://evil.test"}).status_code
-            == 200
+            c.get("/health", headers={"Origin": "https://evil.test"}).status_code == 200
         )
         assert c.get("/api/ask").status_code == 403
 
@@ -200,10 +199,10 @@ def test_ac3_startup_under_10s_with_fixture_and_realistic_size():
     store = make_store(v, dims=EMBEDDING_DIMS)
     t = time.perf_counter()
     with client(store, dims=EMBEDDING_DIMS) as c:
-        assert c.get("/healthz").status_code == 200
+        assert c.get("/health").status_code == 200
     assert time.perf_counter() - t < 10
     assert c.app.state.index.retriever.matrix.dtype == np.float32
-    json.dumps(c.get("/healthz").json())
+    json.dumps(c.get("/health").json())
 
 
 def test_duplicate_chunk_ids_rejected():
@@ -215,7 +214,7 @@ def test_duplicate_chunk_ids_rejected():
     with pytest.raises(ix.IndexLoadError, match="duplicate"):
         ix.load_index(s)
     with client(s) as c:
-        assert c.get("/healthz").json()["reason"] == "invalid_index"
+        assert c.get("/health").json()["reason"] == "invalid_index"
 
 
 def test_get_and_get_many_by_id():
@@ -236,4 +235,4 @@ def test_overflowing_norms_rejected():
         retriever([[1e38, 1e38, 0, 0]])
     s = make_store([[1e38, 1e38, 0, 0]])
     with client(s) as c:
-        assert c.get("/healthz").json()["reason"] == "invalid_index"
+        assert c.get("/health").json()["reason"] == "invalid_index"

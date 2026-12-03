@@ -15,7 +15,7 @@ documents use task "document" (RETRIEVAL_DOCUMENT), questions task "query"
 (RETRIEVAL_QUERY). The loader rejects chunks whose vector length differs from
 embedding_dims; the caller compares the model and dims with its configuration.
 Runtime notes: EMBEDDING_DIMS is a code constant (768); EMBEDDING_MODEL_ID must be set
-(unset fails closed: /healthz 503 embedding_mismatch). The app loads the index once at
+(unset fails closed: /health 503 embedding_mismatch). The app loads the index once at
 startup and never reloads it.
 Page labels (page_start, page_end) are the PDF's printed labels ("iv", "12"), never
 physical page numbers. Embeddings are rounded to 5 decimals.

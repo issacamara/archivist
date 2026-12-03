@@ -126,8 +126,8 @@ Source: `README.md` (App infrastructure, Owner steps), `infra/app/variables.tf`,
    ```
    Flipping the flag before step 2 fails the plan because the secret version is missing. The IAP OAuth client secret ends up in Terraform state (T12, accepted; private versioned state bucket).
 4. **Set the repository variables** `DEV_IAP_OAUTH_CLIENT_ID` and `DEV_SECRETS_READY` (section 3) so CI applies the same values; keep local tfvars and variables identical to avoid drift.
-5. **First image deploy.** Merge into `development` (or run `gh workflow run deploy-dev.yml --ref development`). The run: plan with destroy guard, apply, drift check, build and push `sha-<commit>`, deploy the digest with `--no-traffic --tag cand-<sha7>`, smoke through IAP, shift traffic, set the same digest on `archivist-ingest`. Because the serving image is still outside our repository, this is the first deploy: `/healthz` 503 and `/api/ask` `not_ready` are accepted as warnings (SAD first-deploy exception). Read the job summary (digest, candidate and previous revision, smoke, shift, drift exit code).
-6. **First ingest** (section 5), after which `/healthz` returns the index version. The index loader and `/healthz` (issue #14) are part of the application image; they reach an environment with the first image deploy after the epic PR #46 is merged into `development`.
+5. **First image deploy.** Merge into `development` (or run `gh workflow run deploy-dev.yml --ref development`). The run: plan with destroy guard, apply, drift check, build and push `sha-<commit>`, deploy the digest with `--no-traffic --tag cand-<sha7>`, smoke through IAP, shift traffic, set the same digest on `archivist-ingest`. Because the serving image is still outside our repository, this is the first deploy: `/health` 503 and `/api/ask` `not_ready` are accepted as warnings (SAD first-deploy exception). Read the job summary (digest, candidate and previous revision, smoke, shift, drift exit code).
+6. **First ingest** (section 5), after which `/health` returns the index version. The index loader and `/health` (issue #14) are part of the application image; they reach an environment with the first image deploy after the epic PR #46 is merged into `development`.
 
 If the run only prints warnings and applies nothing, see the variable behaviour at the end of section 3.
 
@@ -160,7 +160,7 @@ Source: `archivist/ingest.py` (`main`, `run`, `embed_with_resume`, `prune`), `in
    gcloud storage ls "gs://$BUCKET/index/"
    ```
    The manifest records edition, `pdf_sha256`, `embedding_model`, `embedding_dims`, `chunk_count`, `pages`, coverage and `created_utc`. The pointer `index/current` is written only after `chunks.jsonl` and `manifest.json` are complete.
-6. **Roll a revision so the service loads the new index, then check `/healthz`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. See section 6.1 for `/healthz`.
+6. **Roll a revision so the service loads the new index, then check `/health`** (section 8, "Roll a revision"; section 6 for the request). Expected: 200 with the index version. The app loads the index once at startup and never reloads it, so a new revision is always needed. See section 6.1 for `/health`.
 7. **Retention.** The job keeps the newest 3 index folders (`index/<sha256>-<utc>/`) and the current one, and deletes older ones after a successful run. After an ingest the bucket therefore holds the new version plus the 2 newest older ones, so there are 2 versions to roll back to (8.3). Separately, the bucket lifecycle rules (`infra/app`) delete a noncurrent copy of an overwritten object (such as `source/<file>.pdf` or `index/current`) after 30 days, or when 3 newer versions of it exist, so the live object plus 2 noncurrent copies remain. Partial embedding progress lives in `work/<key>/` and is deleted after success.
 
 **Resume and Busy.** The job saves each embedding batch of 100 chunks. If the free embedding quota is exhausted it waits (5 s doubling to 300 s, honouring the retry-after) for up to 3000 s, then fails with `embedding model stayed busy ...; progress is saved, rerun the job later to resume`. Re-run the same command later; saved batches are reused. If it fails before any batch with "nothing was embedded yet", wait for quota reset and re-run. The free Gemini daily quota resets at midnight Pacific time, which is 08:00 UTC in winter (PST, UTC-8) and 07:00 UTC in summer (PDT, UTC-7); `archivist/models.py` assumes 08:00, so its estimate is up to an hour late in summer, and any retry-after the app reports is capped at 300 s (`RETRY_AFTER_CAP_S`), so a longer wait than that means waiting for the reset.
@@ -183,13 +183,13 @@ gcloud iap web get-iam-policy --resource-type=cloud-run --service="$SERVICE" --r
 - **Unauthenticated:** a 3xx redirect whose location is on `accounts.google.com`, never a 2xx.
 - **Run invoker:** the `get-iam-policy` output lists `roles/run.invoker` for `serviceAccount:service-<PROJECT_NUMBER>@gcp-sa-iap.iam.gserviceaccount.com` only, and no `allUsers`.
 - **IAP accessors:** `roles/iap.httpsResourceAccessor` for the owner user and the `deployer` service account only.
-- **Owner allowed:** open `$URL` in a browser signed in as the owner; expect the Archivist page. `$URL/healthz` shows `status` and `index_version` once an index is loaded.
+- **Owner allowed:** open `$URL` in a browser signed in as the owner; expect the Archivist page. `$URL/health` shows `status` and `index_version` once an index is loaded.
 - **Second Google account refused:** open `$URL` in a private window signed in as a different Google account; expect the IAP access-denied page, not the app. Record performer, time and revision.
 - **No drift:** `cd "$REPO_ROOT/infra/app" && terraform init -backend-config=env/$ENV.backend.hcl && terraform plan -detailed-exitcode -var-file=env/$ENV.tfvars` exits 0.
 
-### 6.1 `/healthz` (issue #14)
+### 6.1 `/health` (issue #14)
 
-Written against `archivist/api.py` and `archivist/index.py` as merged into `epic/5` (merge 7770feb, checked at 9ca8fbf). A serving revision that predates this endpoint (for example the placeholder image) has no `/healthz`; the smoke test of the first image from `development` runs against the candidate revision, which does, so the accepted first-deploy 503 applies. The probe is exempt from the access check but is still behind IAP.
+Written against `archivist/api.py` and `archivist/index.py` as merged into `epic/5` (merge 7770feb, checked at 9ca8fbf). A serving revision that predates this endpoint (for example the placeholder image) has no `/health`; the smoke test of the first image from `development` runs against the candidate revision, which does, so the accepted first-deploy 503 applies. The probe is exempt from the access check but is still behind IAP.
 
 - 200: `{"status":"ok","index_version","build","edition","chunk_count","embedding_model"}`.
 - 503: `{"status":"not_ready","reason":"<code>"}`, with these reasons and actions:
@@ -206,7 +206,7 @@ The index is loaded once at startup, never reloaded. Behaviour of the other endp
 
 ## 7. Routine deploy
 
-Merging a human-approved PR into `development` triggers `.github/workflows/deploy-dev.yml` (also `gh workflow run deploy-dev.yml --ref development`). Follow it with `gh run list --workflow deploy-dev.yml --limit 3` and `gh run view <run-id>`; the job summary is the deployment record (commit, image digest, candidate revision, previous revision, first-deploy flag, smoke, traffic shift, drift exit code, model IDs). The workflow, in order: Terraform plan with destroy guard (fails if the plan deletes or replaces the Firestore database or a storage bucket), apply of that saved plan, drift check (exit 0 required), build and push `sha-<commit>` with the digest captured, record and pin the serving revision, `gcloud run deploy --image <repo>@<digest> --no-traffic --tag cand-<sha7>`, smoke of the candidate URL through IAP (`/`, `/healthz`, `GET /api/entries`, one `POST /api/ask`; `busy` is a warning), traffic shift to the candidate and the same digest on `archivist-ingest`. A failing smoke leaves traffic on the previous revision and the failing revision stays without traffic for diagnosis; open a defect. A failure while shifting rolls traffic back to the previous revision automatically.
+Merging a human-approved PR into `development` triggers `.github/workflows/deploy-dev.yml` (also `gh workflow run deploy-dev.yml --ref development`). Follow it with `gh run list --workflow deploy-dev.yml --limit 3` and `gh run view <run-id>`; the job summary is the deployment record (commit, image digest, candidate revision, previous revision, first-deploy flag, smoke, traffic shift, drift exit code, model IDs). The workflow, in order: Terraform plan with destroy guard (fails if the plan deletes or replaces the Firestore database or a storage bucket), apply of that saved plan, drift check (exit 0 required), build and push `sha-<commit>` with the digest captured, record and pin the serving revision, `gcloud run deploy --image <repo>@<digest> --no-traffic --tag cand-<sha7>`, smoke of the candidate URL through IAP (`/`, `/health`, `GET /api/entries`, one `POST /api/ask`; `busy` is a warning), traffic shift to the candidate and the same digest on `archivist-ingest`. A failing smoke leaves traffic on the previous revision and the failing revision stays without traffic for diagnosis; open a defect. A failure while shifting rolls traffic back to the previous revision automatically.
 
 Housekeeping: each deploy leaves a `cand-<sha7>` tag; prune with `gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" --remove-tags=cand-<sha7>`. Only one deploy runs at a time (`concurrency: deploy-dev`, never cancelled, because cancelling an apply leaves a state lock).
 
@@ -238,7 +238,7 @@ The registry keeps the 10 most recent images (cleanup policy), so only recent di
 
 ### 8.3 Bad index (pointer rollback)
 
-After an ingest only the new version and 2 older ones remain, so there are at most 2 versions to roll back to. Pick an older complete version and point `index/current` at it. **Its manifest `embedding_model` and `embedding_dims` must equal the configured values** (`embedding_model_id` and the code constant 768); otherwise the new revision reports `/healthz` 503 `embedding_mismatch` (6.1). Check first:
+After an ingest only the new version and 2 older ones remain, so there are at most 2 versions to roll back to. Pick an older complete version and point `index/current` at it. **Its manifest `embedding_model` and `embedding_dims` must equal the configured values** (`embedding_model_id` and the code constant 768); otherwise the new revision reports `/health` 503 `embedding_mismatch` (6.1). Check first:
 
 ```sh
 gcloud storage ls "gs://$BUCKET/index/"
@@ -388,14 +388,14 @@ Deploying the merged hotfix (the promotion path cannot: the hotfix head has no d
 Items that nothing in the repository can prove until a real run on dev:
 
 1. The `google-github-actions/auth` ID token with the OAuth client ID as audience is accepted by IAP for the `deployer` service account, and candidate tag URLs (`cand-<sha7>---...`) are reachable through IAP (ADR-006, `deploy-dev.yml`).
-2. The first-deploy exception: serving revision on the placeholder image, `/healthz` 503 and `not_ready` accepted once, strict afterwards.
+2. The first-deploy exception: serving revision on the placeholder image, `/health` 503 and `not_ready` accepted once, strict afterwards.
 3. Native IAP on the Cloud Run service with `google_iap_settings` and the custom OAuth client (redirect URI step in section 1, step 5); the IAP service agent exists before the invoker binding is applied.
 4. API enablement order in a brand-new project (section 1, step 2) and the `archivistPlannerExtra` re-apply for projects bootstrapped earlier.
 5. Drift check exit 0 after apply, and after a label-created revision (8.4).
 6. The `gcloud run jobs execute --args="--edition=..."` quoting with spaces, and the log line format of section 5.
 7. Firestore export permission on the corpus bucket and the import (10.1); the `gcloud iap web ... binding` flags (10.4).
 8. Free-tier embedding quota for a full book: how often ingest waits or needs a resume (section 5).
-9. `/healthz` (section 6.1) and the app loading `index/current` on a new revision (issue #14) are unproven until an image containing them is deployed; the `/api/ask` and `/api/entries` behaviours are described in 6.1.
+9. `/health` (section 6.1) and the app loading `index/current` on a new revision (issue #14) are unproven until an image containing them is deployed; the `/api/ask` and `/api/entries` behaviours are described in 6.1.
 10. `deploy-prod.yml` (issue #22 merged; hotfix path, tree check and verified tag from issue #43) has only static and stub-binary checks; its live behaviour (digest copy with `--prefer-index=false`, `HEAD^2` resolution, `verified-<sha>` lookup and `gcloud artifacts docker tags add`, the hotfix build from a worktree, prod smoke, `prod` environment protection) is proven at the first production promotion or hotfix, which belongs to the later release.
 11. Accepted risks: EEA paid-only clause (T13) and the IAP OAuth client secret in Terraform state (T12).
 
@@ -418,7 +418,7 @@ Commit `bfb6ce9` (tip of `epic/5`) unless stated; sections 9, 11 and 13 item 10 
 | Paid switch, Vertex not implemented | `docs/architecture/adr/ADR-007-free-gemini-api-primary-and-fallback.md`; `archivist/models.py` `from_env` |
 | Failure handling, recovery, A2 gate | `docs/architecture/sad-archivist.md` (Deployment and operations, Terraform for cloud, Test strategy row AC-015); BRD log row A2 |
 | Hotfix | `docs/operating-guide.md`, Defects and emergencies |
-| `/healthz` fields and reasons, index loaded once at startup (section 6.1) | `epic/5` at 9ca8fbf (merge 7770feb): `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state` |
+| `/health` fields and reasons, index loaded once at startup (section 6.1) | `epic/5` at 9ca8fbf (merge 7770feb): `archivist/api.py` healthz, `archivist/index.py` `IndexState`, `load_state` |
 | Production promotion detail | `.github/workflows/deploy-prod.yml` on `epic/5` at 9ca8fbf (variable names lines 46 to 56, `HEAD^2` step, configuration check); SAD CI and delivery |
 | Hotfix dispatch, `HEAD^{tree}` check, third parent, `verified-<sha>` tag and lookup (sections 9 and 11) | issue #43 PR: `.github/workflows/deploy-prod.yml` (`hotfix_commit` input, steps `dev`, `hotfixcheck`, `devdigest`, `hotfix`), `.github/workflows/deploy-dev.yml` (steps `verified`, `job`), `scripts/deploy_prod.py` (`dev_commit`, `hotfix_commit`) |
 | Gemini quota reset 08:00 UTC and 300 s cap | `archivist/models.py` (`RETRY_AFTER_CAP_S`, reset at 08:00 UTC); on `epic/5` |
