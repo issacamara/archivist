@@ -310,6 +310,7 @@ resource "google_cloud_run_v2_service" "app" {
   }
 
   # The deploy workflow rolls images and moves traffic (ADR-006); Terraform must not undo it.
+  # GCP reports GA once IAP is on; the BETA config is only needed at creation (native IAP, #51).
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
@@ -318,6 +319,7 @@ resource "google_cloud_run_v2_service" "app" {
       client,
       client_version,
       traffic,
+      launch_stage,
     ]
   }
 
