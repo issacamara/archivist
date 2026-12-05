@@ -308,6 +308,7 @@ Prerequisites the owner performs (account actions an agent must not take): creat
 | [ADR-005](adr/ADR-005-terraform-projects-state-and-identity.md) | Two projects, GCS state with locking, WIF, bootstrap by owner, budget in bootstrap | One project with prefixes; SA keys |
 | [ADR-006](adr/ADR-006-digest-promotion-verify-before-traffic.md) | Build once, promote digest, smoke candidate before traffic, traffic rollback | Rebuild per env; Terraform-managed image; Cloud Deploy |
 | [ADR-007](adr/ADR-007-free-gemini-api-primary-and-fallback.md) | Free Gemini API for primary and fallback generation and for embeddings; paid switch is configuration only (owner-confirmed, EEA clause risk accepted) | Paid Vertex AI fallback; paid Gemini API |
+| [ADR-008](adr/ADR-008-openrouter-free-models.md) | Proposed (issue #55): `model_backend = "openrouter"` with free OpenRouter models for generation (primary and fallback, structured JSON) and embeddings (768 dims); amends ADR-007; free providers log inputs (owner decision pending) | Paid Gemini key, paid cheap OpenRouter models, Vertex AI |
 
 Approval: Pending. The human architecture gate records the decision against the PR head SHA. Downstream orchestration and stack implementation wait for it.
 
