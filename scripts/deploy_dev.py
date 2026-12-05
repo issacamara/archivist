@@ -128,8 +128,13 @@ def env_mismatches(runtime: dict, revision: dict) -> list[str]:
             elif k not in want:
                 out.append(f"{kind} {k} unexpected on the candidate")
             elif want[k] != got[k]:
-                # secret references are names, never values; plain values are non-sensitive config
-                out.append(f"{kind} {k} differs: want {want[k]!r}, got {got[k]!r}")
+                # names and secret ids only: a plain value may hold a secret by mistake
+                if kind == "secret":
+                    out.append(
+                        f"{kind} {k} differs: want secret id {want[k]!r}, got {got[k]!r}"
+                    )
+                else:
+                    out.append(f"{kind} {k} differs")
     return out
 
 

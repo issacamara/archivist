@@ -141,9 +141,8 @@ run "service_runtime_with_secrets_gemini" {
   }
 
   assert {
-    # Values are the secret ids (mock provider generates them in plan); the names are the contract here.
-    condition     = length(output.service_runtime.secrets) == 1 && contains(keys(output.service_runtime.secrets), "GEMINI_API_KEY")
-    error_message = "secrets_ready must map GEMINI_API_KEY to its secret."
+    condition     = length(output.service_runtime.secrets) == 1 && output.service_runtime.secrets["GEMINI_API_KEY"] == "gemini-api-key"
+    error_message = "secrets_ready must map GEMINI_API_KEY to the gemini secret id (not the openrouter one)."
   }
 }
 
@@ -157,9 +156,9 @@ run "service_runtime_with_secrets_openrouter" {
   assert {
     condition = alltrue([
       length(output.service_runtime.secrets) == 1,
-      contains(keys(output.service_runtime.secrets), "OPENROUTER_API_KEY"),
+      output.service_runtime.secrets["OPENROUTER_API_KEY"] == "openrouter-api-key",
       output.service_runtime.env["MODEL_BACKEND"] == "openrouter",
     ])
-    error_message = "the openrouter backend must map OPENROUTER_API_KEY to its secret."
+    error_message = "the openrouter backend must map OPENROUTER_API_KEY to the openrouter secret id."
   }
 }

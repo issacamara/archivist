@@ -1,6 +1,7 @@
 """deploy-dev.yml logic: guard, digest, revision, smoke, structure (issue 21)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -335,7 +336,17 @@ def test_env_matches_reports_missing_extra_and_different():
     out = d.env_mismatches(rt, rev)
     assert "env ASK_TOP_K missing on the candidate" in out
     assert "env STALE unexpected on the candidate" in out
-    assert any(o.startswith("env ALLOWED_PRINCIPALS differs") for o in out)
+    assert "env ALLOWED_PRINCIPALS differs" in out
+
+
+def test_env_matches_plain_mismatch_prints_no_values():
+    want = {"env": {"ASK_TOP_K": "WANT-SENTINEL"}, "secrets": {}}
+    got = {
+        "spec": {
+            "containers": [{"env": [{"name": "ASK_TOP_K", "value": "GOT-SENTINEL"}]}]
+        }
+    }
+    assert d.env_mismatches(want, got) == ["env ASK_TOP_K differs"]
 
 
 def test_env_matches_secret_reference_checks():
@@ -348,9 +359,10 @@ def test_env_matches_secret_reference_checks():
         "secret OPENROUTER_API_KEY unexpected on the candidate"
     ]
     other = {"OPENROUTER_API_KEY": "gemini-api-key"}
-    assert d.env_mismatches(rt, rev_env(runtime(), other))[0].startswith(
-        "secret OPENROUTER_API_KEY differs"
-    )
+    assert d.env_mismatches(rt, rev_env(runtime(), other)) == [
+        "secret OPENROUTER_API_KEY differs: want secret id "
+        "'openrouter-api-key:latest', got 'gemini-api-key:latest'"
+    ]
 
 
 def test_cli_render_env_and_env_matches(tmp_path, monkeypatch, capsys):
@@ -386,7 +398,26 @@ def test_workflows_roll_env_and_gate_before_smoke(path):
     assert "env-matches" in runs["Candidate environment matches Terraform"]
 
 
+def _tf_block(tf, header):
+    """Body of the top-level HCL block from `header` (to a column-0 brace)."""
+    start = tf.index(header)
+    return tf[start : tf.index("\n}\n", start)]
+
+
+def _ignored(block):
+    """Entries of the first `ignore_changes = [ ... ]` list, comments stripped."""
+    body = re.search(r"ignore_changes\s*=\s*\[\n(.*?)\n\s*\]", block, re.S).group(1)
+    lines = (ln.split("#")[0].strip().rstrip(",") for ln in body.splitlines())
+    return [ln for ln in lines if ln]
+
+
 def test_service_ignores_env_and_exposes_service_runtime():
     tf = Path("infra/app/main.tf").read_text()
-    assert "template[0].containers[0].env," in tf
-    assert 'output "service_runtime"' in tf
+    service = _tf_block(tf, 'resource "google_cloud_run_v2_service" "app"')
+    assert "template[0].containers[0].env" in _ignored(service)
+    output = _tf_block(tf, 'output "service_runtime"')
+    value = re.search(r"value\s*=\s*\{(.*)\}", output, re.S).group(1)
+    assert dict(re.findall(r"(\w+)\s*=\s*(local\.\w+)", value)) == {
+        "env": "local.service_env",
+        "secrets": "local.service_secrets",
+    }
