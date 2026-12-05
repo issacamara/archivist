@@ -82,10 +82,10 @@ resource "google_artifact_registry_repository" "images" {
 
   cleanup_policy_dry_run = false
   cleanup_policies {
-    id     = "keep-recent-10"
+    id     = "keep-recent-2"
     action = "KEEP"
     most_recent_versions {
-      keep_count = 10
+      keep_count = 2
     }
   }
   cleanup_policies {
