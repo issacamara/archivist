@@ -57,11 +57,20 @@ class Rejected(Exception):
 
     reason: "safety" (blocked content) or "bad_request" (bad key, unknown model,
     rejected schema or input: an operator problem, not a content verdict).
+    status and model (HTTP status, model id) are safe to log; never the input or body.
     """
 
-    def __init__(self, message: str = "", reason: str = "bad_request"):
+    def __init__(
+        self,
+        message: str = "",
+        reason: str = "bad_request",
+        status: int | None = None,
+        model: str | None = None,
+    ):
         super().__init__(message)
         self.reason = reason
+        self.status = status
+        self.model = model
 
 
 class Busy(Exception):
@@ -296,7 +305,7 @@ def _translate(exc: Exception) -> Exception:
             return ModelFailure("quota" if _is_daily_quota(exc) else "rate")
         if code >= 500:
             return ModelFailure("server")
-        return Rejected(f"http {code}")
+        return Rejected(f"http {code}", status=code)
     if isinstance(exc, httpx.TransportError):
         return ModelFailure("server")
     return exc
@@ -363,7 +372,7 @@ class OpenRouterTransport:
         if status in (404, 410):
             # Free models are withdrawn without notice; log the model id only.
             log.error("model_withdrawn status=%s model=%s", status, model)
-        raise Rejected(f"http {status}")
+        raise Rejected(f"http {status}", status=status, model=model)
 
     def generate(
         self, model: str, prompt: str, schema: type[BaseModel], timeout: float
