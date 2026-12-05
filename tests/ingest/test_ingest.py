@@ -380,3 +380,21 @@ def test_f8_stale_work_is_cleaned_after_success():
     store.put("work/stale/00000.json", b"[]")
     go(store)
     assert store.list("work/") == []
+
+
+@pytest.mark.parametrize("code", [402, 422])
+def test_embed_rejected_logs_status_and_model_only(caplog, code):
+    from archivist.models import ModelClient, OpenRouterTransport
+
+    secret, key = "SENTINEL-TEXT", "SENTINEL-KEY"
+    post = lambda *a: (code, {"error": {"message": f"{secret} {key}"}})  # noqa: E731
+    client = ModelClient(OpenRouterTransport(key, post), "p", "f", "baai/bge-m3")
+    with caplog.at_level(logging.INFO, logger="archivist.ingest"):
+        with pytest.raises(Exception) as e:
+            ing.embed_with_resume(FakeStore(), client, "k", [secret])
+    assert (
+        f"ingest_embed_rejected status={code} model=baai/bge-m3 batch=0" in caplog.text
+    )
+    assert type(e.value).__name__ == "Rejected"
+    for bad in (secret, key):
+        assert bad not in caplog.text

@@ -176,7 +176,13 @@ def _reject(e: Rejected, where: str) -> None:
     if e.reason == "safety":
         log.warning("model_rejected where=%s reason=safety", where)
         return
-    log.error("model_rejected where=%s reason=%s", where, e.reason)
+    log.error(
+        "model_rejected where=%s reason=%s status=%s model=%s",
+        where,
+        e.reason,
+        e.status,
+        e.model,
+    )
     raise e
 
 

@@ -197,3 +197,12 @@ def test_from_env_openrouter_needs_its_own_key_names_only():
     with pytest.raises(ConfigError) as e:
         models.from_env(env)
     assert "OPENROUTER_API_KEY" in str(e.value) and "other-key" not in str(e.value)
+
+
+@pytest.mark.parametrize("code", [402, 422])
+def test_rejected_carries_status_and_model_not_input_key_or_body(code):
+    t, _ = transport((code, err(f"body {PROMPT} {KEY}")))
+    with pytest.raises(Rejected) as e:
+        t.embed("baai/bge-m3", [PROMPT], 30)
+    assert (e.value.status, e.value.model) == (code, "baai/bge-m3")
+    assert KEY not in repr(e.value) and PROMPT not in repr(e.value)

@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 
 from archivist import index as ix
-from archivist.models import Busy, ConfigError, ModelClient
+from archivist.models import Busy, ConfigError, ModelClient, Rejected
 
 log = logging.getLogger("archivist.ingest")
 
@@ -195,6 +195,14 @@ def embed_with_resume(
             try:
                 got = client.embed(texts[i : i + EMBED_BATCH])
                 break
+            except Rejected as r:  # status and model id only: no text, key or body
+                log.error(
+                    "ingest_embed_rejected status=%s model=%s batch=%d",
+                    r.status,
+                    client.embedding_model,
+                    b,
+                )
+                raise
             except Busy as busy:
                 wait = max(busy.retry_after, backoff)
                 waited = int((now() - started).total_seconds())
