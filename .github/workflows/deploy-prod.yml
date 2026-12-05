@@ -247,8 +247,9 @@ jobs:
           set -euo pipefail
           tag="cand-${GITHUB_SHA:0:7}"
           # Env and secret references replace the full set on the candidate (ADR-009); file because ALLOWED_PRINCIPALS has a comma.
-          python3 scripts/deploy_dev.py render-env "$RUNNER_TEMP/service_runtime.json" "$RUNNER_TEMP/env.yaml" >/dev/null
-          secrets="$(sed -n 's/^secrets=//p' "$GITHUB_OUTPUT" | tail -n1)"
+          # render-env prints exactly one line, secrets=<flag>; take it from stdout, not from the shared $GITHUB_OUTPUT.
+          rendered="$(python3 scripts/deploy_dev.py render-env "$RUNNER_TEMP/service_runtime.json" "$RUNNER_TEMP/env.yaml")"
+          secrets="${rendered#secrets=}"
           if [ -n "$secrets" ]; then secret_flag=(--set-secrets "$secrets"); else secret_flag=(--clear-secrets); fi
           gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$GCP_PROJECT_ID" \
             --no-traffic --tag "$tag" --env-vars-file "$RUNNER_TEMP/env.yaml" "${secret_flag[@]}" --quiet
