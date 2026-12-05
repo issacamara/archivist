@@ -124,6 +124,12 @@ jobs:
           [ "$rc" -eq 0 ] || echo "::error::Drift check exit $rc (0 = no drift, 1 = error, 2 = pending changes)"
           exit "$rc"
 
+      # ADR-009: Terraform no longer owns the service env after creation; the candidate below rolls it from this output.
+      - name: Read the service runtime (Terraform output)
+        if: steps.cfg.outputs.deploy == 'true'
+        working-directory: infra/app
+        run: terraform output -json service_runtime > "$RUNNER_TEMP/service_runtime.json"
+
       - name: Build and push image by digest
         id: digest
         if: steps.cfg.outputs.deploy == 'true'
@@ -164,11 +170,26 @@ jobs:
         run: |
           set -euo pipefail
           tag="cand-${GITHUB_SHA:0:7}"
+          # Env and secret references replace the full set on the candidate (ADR-009); file because ALLOWED_PRINCIPALS has a comma.
+          python3 scripts/deploy_dev.py render-env "$RUNNER_TEMP/service_runtime.json" "$RUNNER_TEMP/env.yaml" >/dev/null
+          secrets="$(sed -n 's/^secrets=//p' "$GITHUB_OUTPUT" | tail -n1)"
+          if [ -n "$secrets" ]; then secret_flag=(--set-secrets "$secrets"); else secret_flag=(--clear-secrets); fi
           gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$GCP_PROJECT_ID" \
-            --no-traffic --tag "$tag" --quiet
+            --no-traffic --tag "$tag" --env-vars-file "$RUNNER_TEMP/env.yaml" "${secret_flag[@]}" --quiet
           gcloud run services describe "$SERVICE" --region "$REGION" --project "$GCP_PROJECT_ID" --format=json > "$RUNNER_TEMP/after.json"
           echo "revision=$(jq -r '.status.latestCreatedRevisionName' "$RUNNER_TEMP/after.json")" >> "$GITHUB_OUTPUT"
           python3 scripts/deploy_dev.py candidate-url "$RUNNER_TEMP/after.json" "$tag" >/dev/null
+
+      # ADR-009 gate: the candidate must carry exactly Terraform's env before any smoke or traffic.
+      - name: Candidate environment matches Terraform
+        id: envmatch
+        if: steps.cfg.outputs.deploy == 'true'
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+        run: |
+          set -euo pipefail
+          gcloud run revisions describe "$REVISION" --region "$REGION" --project "$GCP_PROJECT_ID" --format=json > "$RUNNER_TEMP/candidate-rev.json"
+          python3 scripts/deploy_dev.py env-matches "$RUNNER_TEMP/service_runtime.json" "$RUNNER_TEMP/candidate-rev.json"
 
       # ID token for the IAP audience (the OAuth client ID), issued to the deployer SA through WIF
       # (Cloud Run IAP programmatic access). Verified only on the first real run (SAD, ADR-006).

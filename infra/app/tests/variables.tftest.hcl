@@ -118,3 +118,48 @@ run "top_k_fraction_rejected" {
   }
   expect_failures = [var.ask_top_k]
 }
+
+# ADR-009 / #58: output.service_runtime is the single source the deploy workflow rolls onto the candidate.
+run "service_runtime_without_secrets" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      output.service_runtime.env["ASK_TOP_K"] == "8",
+      output.service_runtime.env["ALLOWED_PRINCIPALS"] == "owner@example.com,deployer@dev-archivist.iam.gserviceaccount.com",
+      output.service_runtime.env["GOOGLE_CLOUD_PROJECT"] == "dev-archivist",
+      length(output.service_runtime.secrets) == 0,
+    ])
+    error_message = "service_runtime must carry the env (with the comma-joined principals) and no secrets before secrets_ready."
+  }
+}
+
+run "service_runtime_with_secrets_gemini" {
+  command = plan
+  variables {
+    secrets_ready = true
+  }
+
+  assert {
+    # Values are the secret ids (mock provider generates them in plan); the names are the contract here.
+    condition     = length(output.service_runtime.secrets) == 1 && contains(keys(output.service_runtime.secrets), "GEMINI_API_KEY")
+    error_message = "secrets_ready must map GEMINI_API_KEY to its secret."
+  }
+}
+
+run "service_runtime_with_secrets_openrouter" {
+  command = plan
+  variables {
+    secrets_ready = true
+    model_backend = "openrouter"
+  }
+
+  assert {
+    condition = alltrue([
+      length(output.service_runtime.secrets) == 1,
+      contains(keys(output.service_runtime.secrets), "OPENROUTER_API_KEY"),
+      output.service_runtime.env["MODEL_BACKEND"] == "openrouter",
+    ])
+    error_message = "the openrouter backend must map OPENROUTER_API_KEY to its secret."
+  }
+}

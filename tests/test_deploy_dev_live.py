@@ -398,3 +398,25 @@ def test_plan_uses_secrets_ready_from_variable(tmp_path):
     seen = json.loads((tmp_path / "state/tfvars_seen.json").read_text())
     assert seen["secrets_ready"] is True and seen["primary_model_id"] == "m1"
     assert seen["environment"] == "dev" and seen["project_id"] == "dev-archivist"
+
+
+def test_candidate_gets_terraform_env_and_secrets_before_smoke(tmp_path):
+    rt = {
+        "env": {"ASK_TOP_K": "8", "ALLOWED_PRINCIPALS": "o@x.com,d@y.com"},
+        "secrets": {"OPENROUTER_API_KEY": "openrouter-api-key"},
+    }
+    r = run_workflow(tmp_path, runtime=rt)
+    assert not r["failed"] and serving_revision(r) == NEW
+    assert "--set-secrets OPENROUTER_API_KEY=openrouter-api-key:latest" in r["calls"]
+    assert "--env-vars-file" in r["calls"] and "--clear-secrets" not in r["calls"]
+    r = run_workflow(tmp_path / "off")  # secrets_ready false: references cleared
+    assert not r["failed"] and "--clear-secrets" in r["calls"]
+
+
+def test_env_mismatch_fails_before_smoke_and_moves_no_traffic(tmp_path):
+    r = run_workflow(
+        tmp_path, env_drop="ASK_TOP_K", serving=REPO + "@sha256:" + "d" * 64
+    )
+    assert r["failed"] and ran(r, "Candidate environment matches Terraform")
+    assert not ran(r, "Smoke") and not ran(r, "Shift") and serving_revision(r) == PREV
+    assert "jobs update" not in r["calls"]
