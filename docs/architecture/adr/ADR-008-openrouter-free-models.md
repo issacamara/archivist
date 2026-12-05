@@ -6,6 +6,7 @@
 - Owner: sf-architect-agent (author); decision: repository owner at the architecture gate
 - Status: Proposed (needs the human architecture decision on the PR head)
 - Amends: [ADR-007](ADR-007-free-gemini-api-primary-and-fallback.md). With `model_backend = "openrouter"` this ADR replaces ADR-007's generation and embeddings clauses; ADR-007 stays valid for `gemini_api` and `vertex`
+- Amended by: [ADR-010](ADR-010-paid-openrouter-embedding-model.md) (embeddings model: the free NVIDIA embedding model failed content screening; a paid OpenRouter embedding model replaces it)
 - Related: [SAD](../sad-archivist.md), issue #55, ADR-002, BR-002, BR-011, BR-012, T13
 
 ## Context
