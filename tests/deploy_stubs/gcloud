@@ -49,7 +49,8 @@ if a[:3] == ["run", "services", "describe"]:
     sys.exit(0)
 if a[:3] == ["run", "revisions", "describe"]:
     img = svc["revision_images"][a[3]]
-    print(json.dumps({"spec": {"containers": [{"image": img}]}}))
+    env = svc.get("revision_env", {}).get(a[3], [])
+    print(json.dumps({"spec": {"containers": [{"image": img, "env": env}]}}))
     sys.exit(0)
 if a[:2] == ["run", "deploy"]:
     if fail == "deploy":
@@ -59,6 +60,16 @@ if a[:2] == ["run", "deploy"]:
     t["image"] = arg("--image")
     rev = "archivist-00002-bbb"
     svc["revision_images"][rev] = arg("--image")
+    # ADR-009: the candidate takes exactly the env file and secret references it was given
+    assert os.path.exists(arg("--env-vars-file")) and ("--clear-secrets" in a) != bool(arg("--set-secrets")), a
+    env = [{"name": k, "value": v} for k, v in json.load(open(arg("--env-vars-file"))).items()]
+    for kv in (arg("--set-secrets") or "").split(","):
+        if kv:
+            name, ref = kv.split("=")
+            env.append({"name": name, "valueFrom": {"secretKeyRef": dict(zip(("name", "key"), ref.split(":")))}})
+    if sc.get("env_drop"):
+        env = [e for e in env if e["name"] != sc["env_drop"]]
+    svc.setdefault("revision_env", {})[rev] = env
     svc["status"]["latestCreatedRevisionName"] = rev
     url = "https://%s---archivist-x-ew.a.run.app" % arg("--tag")
     svc["status"]["traffic"].append(
