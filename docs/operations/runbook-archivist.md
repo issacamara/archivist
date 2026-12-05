@@ -234,7 +234,7 @@ gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$P" 
 gcloud run jobs update "$JOB" --image "$REPO@$D" --region "$REGION" --project "$P" --quiet
 ```
 
-The registry keeps the 10 most recent images (cleanup policy), so only recent digests are available.
+The registry keeps only the 2 most recent images (cleanup policy, to stay inside the Artifact Registry free tier), so only the last two digests can be rolled back to or promoted. An older dev image must be rebuilt through a new development merge or the hotfix path.
 
 ### 8.3 Bad index (pointer rollback)
 
