@@ -463,3 +463,11 @@ def test_ask_stores_nothing():
 
 def test_busy_exception_has_integer_retry_after():
     assert isinstance(Busy(7).retry_after, int)
+
+
+def test_model_rejected_log_has_status_and_model_not_input_key_or_body(caplog):
+    rej = Rejected("http 400 SENTINEL-BODY SENTINEL-KEY", status=400, model="gem-m")
+    c, _ = setup([rej])
+    r = post(c, question="SENTINEL-PROMPT")
+    assert "where=generate reason=bad_request status=400 model=gem-m" in caplog.text
+    assert "SENTINEL" not in caplog.text + r.text

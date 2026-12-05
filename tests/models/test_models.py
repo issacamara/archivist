@@ -420,3 +420,13 @@ def test_genai_transport_sends_dims_and_task_type():
     models.GenaiTransport(fake).embed("m", ["a"], 30, 768, "query")
     cfg = fake.last["config"]
     assert cfg.output_dimensionality == 768 and cfg.task_type == "RETRIEVAL_QUERY"
+
+
+def test_gemini_rejected_carries_status_and_model_not_input_key_or_body(caplog):
+    leak = "SENTINEL-PROMPT SENTINEL-GEMINI-KEY"
+    t = models.GenaiTransport(FakeGenai(exc=api_error(400, "INVALID_ARGUMENT", leak)))
+    with caplog.at_level(logging.INFO), pytest.raises(Rejected) as e:
+        t.generate("gem-m", "SENTINEL-PROMPT", Out, 20)
+    assert (e.value.status, e.value.model) == (400, "gem-m")
+    for blob in (caplog.text, str(e.value), repr(e.value)):
+        assert "SENTINEL" not in blob

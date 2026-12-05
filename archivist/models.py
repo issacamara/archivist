@@ -249,7 +249,7 @@ class GenaiTransport:
                 model=model, contents=prompt, config=cfg
             )
         except Exception as e:
-            raise _translate(e) from None
+            raise _translate(e, model) from None
         fb = getattr(resp, "prompt_feedback", None)
         if fb is not None and getattr(fb, "block_reason", None):
             raise Rejected("blocked", reason="safety")
@@ -279,7 +279,7 @@ class GenaiTransport:
                 model=model, contents=texts, config=cfg
             )
         except Exception as e:
-            raise _translate(e) from None
+            raise _translate(e, model) from None
         return [list(e.values or []) for e in resp.embeddings or []]
 
 
@@ -291,7 +291,7 @@ def _is_daily_quota(exc: Any) -> bool:
     return "perday" in text
 
 
-def _translate(exc: Exception) -> Exception:
+def _translate(exc: Exception, model: str | None = None) -> Exception:
     """Map a client exception to ModelFailure/Rejected without carrying its text."""
     # google-genai raises httpx2 (not httpx, a dev-only dependency) exceptions.
     import httpx2 as httpx
@@ -305,7 +305,7 @@ def _translate(exc: Exception) -> Exception:
             return ModelFailure("quota" if _is_daily_quota(exc) else "rate")
         if code >= 500:
             return ModelFailure("server")
-        return Rejected(f"http {code}", status=code)
+        return Rejected(f"http {code}", status=code, model=model)
     if isinstance(exc, httpx.TransportError):
         return ModelFailure("server")
     return exc
