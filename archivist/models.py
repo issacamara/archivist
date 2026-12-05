@@ -1,4 +1,4 @@
-"""Model client for the free Gemini API (ADR-007).
+"""Model client for the free Gemini API (ADR-007) or OpenRouter free models (ADR-008).
 
 generate() tries the primary model, then the fallback; embed() uses the single
 embedding model. Both raise Busy when nothing is available. Secrets come from the
@@ -7,11 +7,14 @@ environment only; prompts, answers and keys are never logged or put in exception
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
 import random
 import threading
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -299,14 +302,134 @@ def _translate(exc: Exception) -> Exception:
     return exc
 
 
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+
+
+def _http_post(url: str, key: str, body: dict, timeout: float) -> tuple[int, Any]:
+    """POST JSON; returns (status, parsed body or None); no raise on HTTP status."""
+    req = urllib.request.Request(  # noqa: S310 - fixed https URL
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.load(e)
+        except ValueError:
+            return e.code, None
+
+
+def _is_daily_limit(data: Any) -> bool:
+    msg = ""
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        msg = str(data["error"].get("message", ""))
+    return "perday" in "".join(msg.lower().split()).replace("-", "").replace("_", "")
+
+
+class OpenRouterTransport:
+    """OpenRouter implementation (ADR-008); `post` is injectable for tests."""
+
+    def __init__(self, api_key: str, post: Callable[..., tuple[int, Any]] = _http_post):
+        self._key = api_key
+        self._post = post
+
+    def _call(self, path: str, body: dict, timeout: float) -> dict:
+        model = body.get("model")
+        try:
+            status, data = self._post(
+                f"{OPENROUTER_URL}{path}", self._key, body, timeout
+            )
+        except TimeoutError:
+            raise ModelFailure("timeout") from None
+        except (urllib.error.URLError, OSError):
+            raise ModelFailure("server") from None
+        # Free providers sometimes answer 200 with an error object instead of a result.
+        if isinstance(data, dict) and isinstance(data.get("error"), dict):
+            code = data["error"].get("code")
+            status = code if isinstance(code, int) and status == 200 else status
+            if status == 200:
+                raise ModelFailure("server")
+        if status == 200 and isinstance(data, dict):
+            return data
+        if status == 429:
+            raise ModelFailure("quota" if _is_daily_limit(data) else "rate")
+        if status in (408, 504):
+            raise ModelFailure("timeout")
+        if status >= 500:
+            raise ModelFailure("server")
+        if status in (404, 410):
+            # Free models are withdrawn without notice; log the model id only.
+            log.error("model_withdrawn status=%s model=%s", status, model)
+        raise Rejected(f"http {status}")
+
+    def generate(
+        self, model: str, prompt: str, schema: type[BaseModel], timeout: float
+    ) -> str:
+        # json_object plus the schema in the prompt: every probed free model accepts it,
+        # while strict json_schema is not portable across providers (the reply is
+        # validated against `schema` by the caller either way).
+        full = (
+            f"{prompt}\n\nReply with one JSON object only, matching this JSON Schema:\n"
+            f"{json.dumps(schema.model_json_schema())}"
+        )
+        data = self._call(
+            "/chat/completions",
+            {
+                "model": model,
+                "messages": [{"role": "user", "content": full}],
+                "response_format": {"type": "json_object"},
+                "temperature": 0,
+            },
+            timeout,
+        )
+        try:
+            text = data["choices"][0]["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise ModelFailure("malformed") from None
+        text = text.strip()
+        if text.startswith("```"):  # some models fence the JSON
+            text = text.strip("`").removeprefix("json").strip()
+        return text
+
+    def embed(
+        self,
+        model: str,
+        texts: list[str],
+        timeout: float,
+        dims: int | None = None,
+        task: EmbedTask = "document",
+    ) -> list[list[float]]:
+        # The OpenRouter API has no query/document parameter: `task` is ignored.
+        body: dict[str, Any] = {
+            "model": model,
+            "input": texts,
+            "encoding_format": "float",
+        }
+        if dims:
+            body["dimensions"] = dims
+        data = self._call("/embeddings", body, timeout)
+        try:
+            rows = sorted(data["data"], key=lambda d: d["index"])
+            return [[float(x) for x in d["embedding"]] for d in rows]
+        except (KeyError, TypeError, ValueError):
+            raise ModelFailure("malformed") from None
+
+
 def from_env(env: dict[str, str] | None = None) -> ModelClient:
     """Build the real client from env (Cloud Run injects the Secret Manager key)."""
     env = os.environ if env is None else env
-    # Terraform variable model_backend (SAD, ADR-007); "vertex" is a later upgrade path.
-    if env.get("MODEL_BACKEND", "gemini_api") != "gemini_api":
-        raise ConfigError("MODEL_BACKEND: only 'gemini_api' is implemented")
+    # Terraform variable model_backend (ADR-007, ADR-008); "vertex" is a later path.
+    backend = env.get("MODEL_BACKEND", "gemini_api")
+    if backend not in ("gemini_api", "openrouter"):
+        raise ConfigError(
+            "MODEL_BACKEND: only 'gemini_api' and 'openrouter' are implemented"
+        )
+    key_name = "OPENROUTER_API_KEY" if backend == "openrouter" else "GEMINI_API_KEY"
     names = (
-        "GEMINI_API_KEY",
+        key_name,
         "PRIMARY_MODEL_ID",
         "FALLBACK_MODEL_ID",
         "EMBEDDING_MODEL_ID",
@@ -314,10 +437,14 @@ def from_env(env: dict[str, str] | None = None) -> ModelClient:
     missing = [n for n in names if not env.get(n)]
     if missing:
         raise ConfigError("missing env: " + ", ".join(missing))
-    from google import genai
+    if backend == "openrouter":
+        transport: Transport = OpenRouterTransport(env[key_name])
+    else:
+        from google import genai
 
+        transport = GenaiTransport(genai.Client(api_key=env[key_name]))
     return ModelClient(
-        GenaiTransport(genai.Client(api_key=env["GEMINI_API_KEY"])),
+        transport,
         env["PRIMARY_MODEL_ID"],
         env["FALLBACK_MODEL_ID"],
         env["EMBEDDING_MODEL_ID"],

@@ -54,13 +54,13 @@ variable "embedding_model_id" {
 }
 
 variable "model_backend" {
-  description = "gemini_api (free tier) or vertex (paid upgrade path only, ADR-007)."
+  description = "gemini_api (free tier), openrouter (free OpenRouter models, ADR-008) or vertex (paid upgrade path only, ADR-007; not implemented in code)."
   type        = string
   default     = "gemini_api"
 
   validation {
-    condition     = contains(["gemini_api", "vertex"], var.model_backend)
-    error_message = "model_backend must be gemini_api or vertex."
+    condition     = contains(["gemini_api", "openrouter", "vertex"], var.model_backend)
+    error_message = "model_backend must be gemini_api, openrouter or vertex."
   }
 }
 
