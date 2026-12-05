@@ -33,6 +33,14 @@ locals {
     EMBEDDING_MODEL_ID = var.embedding_model_id
     MODEL_BACKEND      = var.model_backend
   }
+
+  # ADR-008: with model_backend = "openrouter" the key comes from its own secret and env name.
+  model_key_env = var.model_backend == "openrouter" ? "OPENROUTER_API_KEY" : "GEMINI_API_KEY"
+  model_key_secret = (
+    var.model_backend == "openrouter"
+    ? google_secret_manager_secret.openrouter_api_key.secret_id
+    : google_secret_manager_secret.gemini_api_key.secret_id
+  )
 }
 
 resource "google_project_service" "apis" {
@@ -157,6 +165,17 @@ resource "google_secret_manager_secret" "gemini_api_key" {
   depends_on = [google_project_service.apis]
 }
 
+resource "google_secret_manager_secret" "openrouter_api_key" {
+  project   = var.project_id
+  secret_id = "openrouter-api-key"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
 resource "google_secret_manager_secret" "iap_oauth_client_secret" {
   project   = var.project_id
   secret_id = "iap-oauth-client-secret"
@@ -238,6 +257,20 @@ resource "google_secret_manager_secret_iam_member" "ingest_gemini" {
   member    = "serviceAccount:${google_service_account.ingest.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "runtime_openrouter" {
+  secret_id = google_secret_manager_secret.openrouter_api_key.secret_id
+  project   = var.project_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "ingest_openrouter" {
+  secret_id = google_secret_manager_secret.openrouter_api_key.secret_id
+  project   = var.project_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.ingest.email}"
+}
+
 resource "google_cloud_run_v2_service" "app" {
   project             = var.project_id
   name                = local.service_name
@@ -286,10 +319,10 @@ resource "google_cloud_run_v2_service" "app" {
       dynamic "env" {
         for_each = var.secrets_ready ? [1] : []
         content {
-          name = "GEMINI_API_KEY"
+          name = local.model_key_env
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.gemini_api_key.secret_id
+              secret  = local.model_key_secret
               version = "latest"
             }
           }
@@ -415,10 +448,10 @@ resource "google_cloud_run_v2_job" "ingest" {
         dynamic "env" {
           for_each = var.secrets_ready ? [1] : []
           content {
-            name = "GEMINI_API_KEY"
+            name = local.model_key_env
             value_source {
               secret_key_ref {
-                secret  = google_secret_manager_secret.gemini_api_key.secret_id
+                secret  = local.model_key_secret
                 version = "latest"
               }
             }

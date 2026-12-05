@@ -59,3 +59,7 @@ The code keeps `EMBEDDING_DIMS = 768`, so the index and runtime contract (ADR-00
 ## Verification and approval
 
 Verification at implementation: unit tests for the transport (200, 429, 5xx, 402, 410, malformed JSON, timeout, no logging of inputs or key), fallback behaviour with the OpenRouter models, config validation for `model_backend = "openrouter"`, a dev ingest and `/health` check with the manifest showing the OpenRouter embedding model and 768 dims, and an ask and retrieval check on known questions. Applicable decision: the human architecture decision on this PR head.
+
+## Implementation note (issue #55)
+
+Structured output is requested with `response_format` `json_object` and the JSON Schema is added to the prompt, instead of strict `json_schema`: the answer schema has optional fields and a dynamic `status` enum, which strict mode does not accept portably, and all three probed free models returned valid JSON in `json_object` mode. The reply is validated against the schema by the existing check either way, so the fallback behaviour is unchanged.
