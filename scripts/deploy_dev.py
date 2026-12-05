@@ -93,6 +93,46 @@ def model_ids(service: dict) -> dict:
     return {e["name"]: e.get("value", "") for e in env if e["name"] in wanted}
 
 
+# ---- service environment (ADR-009): Terraform output service_runtime -> gcloud flags -> gate ----
+
+
+def env_file(runtime: dict) -> str:
+    """Body for `gcloud run deploy --env-vars-file`. JSON is valid YAML and keeps commas and quotes
+    in values (ALLOWED_PRINCIPALS) intact, which --set-env-vars cannot."""
+    return json.dumps({k: str(v) for k, v in runtime["env"].items()}, indent=2)
+
+
+def secrets_flag(runtime: dict) -> str:
+    """Value for --set-secrets ("NAME=secret:latest,..."); empty means use --clear-secrets."""
+    return ",".join(f"{k}={v}:latest" for k, v in sorted(runtime["secrets"].items()))
+
+
+def env_mismatches(runtime: dict, revision: dict) -> list[str]:
+    """Differences between service_runtime and `gcloud run revisions describe --format=json` (v1)."""
+    plain, secrets = {}, {}
+    for e in revision["spec"]["containers"][0].get("env", []):
+        ref = e.get("valueFrom", {}).get("secretKeyRef")
+        if ref:
+            secrets[e["name"]] = f"{ref['name']}:{ref['key']}"
+        else:
+            plain[e["name"]] = e.get("value", "")
+    want_secrets = {k: f"{v}:latest" for k, v in runtime["secrets"].items()}
+    out = []
+    for kind, want, got in (
+        ("env", {k: str(v) for k, v in runtime["env"].items()}, plain),
+        ("secret", want_secrets, secrets),
+    ):
+        for k in sorted(want.keys() | got.keys()):
+            if k not in got:
+                out.append(f"{kind} {k} missing on the candidate")
+            elif k not in want:
+                out.append(f"{kind} {k} unexpected on the candidate")
+            elif want[k] != got[k]:
+                # secret references are names, never values; plain values are non-sensitive config
+                out.append(f"{kind} {k} differs: want {want[k]!r}, got {got[k]!r}")
+    return out
+
+
 # ---- smoke assertions: pure, return (failures, warnings) ----
 
 
@@ -262,6 +302,12 @@ def main(argv=None) -> int:
     c = sub.add_parser("first-deploy")
     c.add_argument("revision_json")
     c.add_argument("repo")
+    c = sub.add_parser("render-env")
+    c.add_argument("runtime_json")
+    c.add_argument("env_file_out")
+    c = sub.add_parser("env-matches")
+    c.add_argument("runtime_json")
+    c.add_argument("revision_json")
     c = sub.add_parser("candidate-url")
     c.add_argument("service_json")
     c.add_argument("tag")
@@ -300,6 +346,17 @@ def main(argv=None) -> int:
             "first_deploy",
             str(is_first_deploy(revision_image(_load(a.revision_json)), a.repo)).lower(),
         )
+    elif a.cmd == "render-env":
+        runtime = _load(a.runtime_json)
+        with open(a.env_file_out, "w") as fh:
+            fh.write(env_file(runtime))
+        _out("secrets", secrets_flag(runtime))
+    elif a.cmd == "env-matches":
+        bad = env_mismatches(_load(a.runtime_json), _load(a.revision_json))
+        for b in bad:
+            print(f"::error::candidate environment: {b}")
+        print("env-matches " + ("FAILED" if bad else "passed"))
+        return 1 if bad else 0
     elif a.cmd == "candidate-url":
         _out("url", candidate_url(_load(a.service_json), a.tag))
     elif a.cmd == "model-ids":

@@ -284,3 +284,109 @@ def test_smoke_cli_reports_connection_errors(monkeypatch, capsys):
     monkeypatch.setenv("SMOKE_TOKEN", "t")
     assert d.main(["smoke", "https://127.0.0.1:1"]) == 1
     assert "::error::smoke request failed" in capsys.readouterr().err
+
+
+# ---- service env rolled by the deploy (ADR-009, issue 58) ----
+
+PRINCIPALS = "owner@example.com,deployer@dev-archivist.iam.gserviceaccount.com"
+
+
+def runtime(secrets=None):
+    return {
+        "env": {"ASK_TOP_K": "8", "ALLOWED_PRINCIPALS": PRINCIPALS, "Q": 'a "b"'},
+        "secrets": secrets or {},
+    }
+
+
+def rev_env(rt, secrets=None):
+    env = [{"name": k, "value": v} for k, v in rt["env"].items()]
+    for k, v in (secrets or {}).items():
+        ref = {"name": v, "key": "latest"}
+        env.append({"name": k, "valueFrom": {"secretKeyRef": ref}})
+    return {"spec": {"containers": [{"env": env}]}}
+
+
+def test_env_file_keeps_commas_and_quotes():
+    assert json.loads(d.env_file(runtime())) == runtime()["env"]
+    assert PRINCIPALS in d.env_file(runtime())
+
+
+def test_secrets_flag_on_and_off():
+    assert d.secrets_flag(runtime()) == ""
+    assert (
+        d.secrets_flag(runtime({"OPENROUTER_API_KEY": "openrouter-api-key"}))
+        == "OPENROUTER_API_KEY=openrouter-api-key:latest"
+    )
+
+
+def test_env_matches_equal_with_and_without_secrets():
+    assert d.env_mismatches(runtime(), rev_env(runtime())) == []
+    sec = {"OPENROUTER_API_KEY": "openrouter-api-key"}
+    assert d.env_mismatches(runtime(sec), rev_env(runtime(sec), sec)) == []
+
+
+def test_env_matches_reports_missing_extra_and_different():
+    rt = runtime()
+    rev = rev_env(rt)
+    env = rev["spec"]["containers"][0]["env"]
+    env[:] = [e for e in env if e["name"] != "ASK_TOP_K"]  # missing
+    env.append({"name": "STALE", "value": "1"})  # extra
+    env[0]["value"] = "other"  # different (ALLOWED_PRINCIPALS)
+    out = d.env_mismatches(rt, rev)
+    assert "env ASK_TOP_K missing on the candidate" in out
+    assert "env STALE unexpected on the candidate" in out
+    assert any(o.startswith("env ALLOWED_PRINCIPALS differs") for o in out)
+
+
+def test_env_matches_secret_reference_checks():
+    sec = {"OPENROUTER_API_KEY": "openrouter-api-key"}
+    rt = runtime(sec)
+    assert d.env_mismatches(rt, rev_env(runtime())) == [
+        "secret OPENROUTER_API_KEY missing on the candidate"
+    ]
+    assert d.env_mismatches(runtime(), rev_env(runtime(), sec)) == [
+        "secret OPENROUTER_API_KEY unexpected on the candidate"
+    ]
+    other = {"OPENROUTER_API_KEY": "gemini-api-key"}
+    assert d.env_mismatches(rt, rev_env(runtime(), other))[0].startswith(
+        "secret OPENROUTER_API_KEY differs"
+    )
+
+
+def test_cli_render_env_and_env_matches(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    rt = runtime({"GEMINI_API_KEY": "gemini-api-key"})
+    rtf, out, rev = tmp_path / "rt.json", tmp_path / "env.yaml", tmp_path / "rev.json"
+    rtf.write_text(json.dumps(rt))
+    assert d.main(["render-env", str(rtf), str(out)]) == 0
+    assert "secrets=GEMINI_API_KEY=gemini-api-key:latest" in capsys.readouterr().out
+    assert json.loads(out.read_text()) == rt["env"]
+    rev.write_text(json.dumps(rev_env(rt, rt["secrets"])))
+    assert d.main(["env-matches", str(rtf), str(rev)]) == 0
+    rev.write_text(json.dumps(rev_env(runtime())))
+    assert d.main(["env-matches", str(rtf), str(rev)]) == 1
+
+
+@pytest.mark.parametrize("path", [WORKFLOW, Path(".github/workflows/deploy-prod.yml")])
+def test_workflows_roll_env_and_gate_before_smoke(path):
+    steps = yaml.safe_load(path.read_text())["jobs"]["deploy"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    runs = {s.get("name", ""): s.get("run", "") for s in steps}
+    apply_ = names.index("Terraform apply (the saved plan)")
+    read = names.index("Read the service runtime (Terraform output)")
+    cand = names.index("Deploy candidate revision (no traffic)")
+    gate = names.index("Candidate environment matches Terraform")
+    smoke = names.index("Smoke candidate through IAP")
+    shift = names.index("Shift traffic to the candidate")
+    assert apply_ < read < cand < gate < smoke < shift
+    deploy = runs["Deploy candidate revision (no traffic)"]
+    assert '--env-vars-file "$RUNNER_TEMP/env.yaml"' in deploy
+    assert "--set-secrets" in deploy and "--clear-secrets" in deploy
+    assert "service_runtime" in runs["Read the service runtime (Terraform output)"]
+    assert "env-matches" in runs["Candidate environment matches Terraform"]
+
+
+def test_service_ignores_env_and_exposes_service_runtime():
+    tf = Path("infra/app/main.tf").read_text()
+    assert "template[0].containers[0].env," in tf
+    assert 'output "service_runtime"' in tf

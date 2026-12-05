@@ -34,6 +34,17 @@ locals {
     MODEL_BACKEND      = var.model_backend
   }
 
+  # Service container env (ADR-009): created from these values, then rolled by the deploy workflow from
+  # output.service_runtime. The ingest job keeps common_env and its own wiring below.
+  service_env = merge(local.common_env, {
+    ALLOWED_PRINCIPALS = local.allowed_principals
+    ASK_DAILY_LIMIT    = tostring(var.ask_daily_limit)
+    ASK_MIN_SCORE      = tostring(var.ask_min_score)
+    ASK_TOP_K          = tostring(var.ask_top_k)
+    # The entries store reads it; set explicitly instead of relying on the metadata server.
+    GOOGLE_CLOUD_PROJECT = var.project_id
+  })
+
   # ADR-008: with model_backend = "openrouter" the key comes from its own secret and env name.
   model_key_env = var.model_backend == "openrouter" ? "OPENROUTER_API_KEY" : "GEMINI_API_KEY"
   model_key_secret = (
@@ -41,6 +52,8 @@ locals {
     ? google_secret_manager_secret.openrouter_api_key.secret_id
     : google_secret_manager_secret.gemini_api_key.secret_id
   )
+  # Env name -> Secret Manager secret (version latest); empty until the owner added the versions.
+  service_secrets = var.secrets_ready ? { (local.model_key_env) = local.model_key_secret } : {}
 }
 
 resource "google_project_service" "apis" {
@@ -300,15 +313,9 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
 
+      # Initial values only: after creation the deploy workflow rolls the env from output.service_runtime (ADR-009).
       dynamic "env" {
-        for_each = merge(local.common_env, {
-          ALLOWED_PRINCIPALS = local.allowed_principals
-          ASK_DAILY_LIMIT    = tostring(var.ask_daily_limit)
-          ASK_MIN_SCORE      = tostring(var.ask_min_score)
-          ASK_TOP_K          = tostring(var.ask_top_k)
-          # The entries store reads it; set explicitly instead of relying on the metadata server.
-          GOOGLE_CLOUD_PROJECT = var.project_id
-        })
+        for_each = local.service_env
         content {
           name  = env.key
           value = env.value
@@ -317,12 +324,12 @@ resource "google_cloud_run_v2_service" "app" {
 
       # Secret versions do not exist until the owner adds them after the first apply (secrets_ready).
       dynamic "env" {
-        for_each = var.secrets_ready ? [1] : []
+        for_each = local.service_secrets
         content {
-          name = local.model_key_env
+          name = env.key
           value_source {
             secret_key_ref {
-              secret  = local.model_key_secret
+              secret  = env.value
               version = "latest"
             }
           }
@@ -347,6 +354,9 @@ resource "google_cloud_run_v2_service" "app" {
   lifecycle {
     ignore_changes = [
       template[0].containers[0].image,
+      # ADR-009: env (plain and secret references are one attribute) is rolled by the deploy workflow; ignoring
+      # it keeps apply from sending a stale revision name with new content (Cloud Run 409, #58).
+      template[0].containers[0].env,
       template[0].revision,
       template[0].labels,
       client,
@@ -474,4 +484,13 @@ resource "google_cloud_run_v2_job" "ingest" {
     google_secret_manager_secret_iam_member.ingest_gemini,
     google_service_account_iam_member.deployer_acts_as_ingest,
   ]
+}
+
+# ADR-009: single source of the service env for the deploy workflow (scripts/deploy_dev.py render-env, env-matches).
+output "service_runtime" {
+  description = "Service container env: plain values and env name -> Secret Manager secret (version latest)."
+  value = {
+    env     = local.service_env
+    secrets = local.service_secrets
+  }
 }
